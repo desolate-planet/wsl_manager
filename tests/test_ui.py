@@ -5,8 +5,9 @@ from unittest import mock
 
 import pytest
 
-from certsync import AUTHOR, engine, ui
+from certsync import AUTHOR, backdrop, engine, ui
 from certsync.about_ui import AboutDialog
+from certsync.backend import DistroStatus
 from certsync.demo import DemoFleet
 from certsync.settings import Settings
 from tests.conftest import cert
@@ -54,3 +55,61 @@ def test_about_panel_credits_the_author(qtbot):
     dlg = AboutDialog()
     qtbot.addWidget(dlg)
     assert AUTHOR == "Stephen Munro" and AUTHOR in dlg.credit.text()
+
+
+def test_radar_dot_eases_to_its_new_colour(qtbot):
+    radar = ui.Radar()
+    qtbot.addWidget(radar)
+    radar.set_statuses([DistroStatus("ubuntu", True, set())])
+    radar.set_statuses([DistroStatus("ubuntu", True, set(), missing=3)])
+    start = radar.fades["ubuntu"][2]
+    green, amber = ui.QColor(ui.STATE_COLOR["synced"]), ui.QColor(ui.STATE_COLOR["outofsync"])
+    assert radar.color("ubuntu", start) == green
+    halfway = radar.color("ubuntu", start + ui.EASE_SECONDS / 2)
+    assert halfway not in (green, amber)
+    assert radar.color("ubuntu", start + ui.EASE_SECONDS) == amber
+
+
+def test_background_glow_follows_the_state(tray, qtbot):
+    tray.on_refreshed(tray.engine.run_once())
+    amber = ui.QColor(ui.STATE_COLOR["outofsync"])
+    qtbot.waitUntil(lambda: tray.win.mood == amber, timeout=2000)
+
+
+def test_switching_views_fades_in_and_cleans_up(tray, qtbot):
+    win = tray.win
+    win.show()
+    win.show_view(2)
+    page = win.stack.widget(2)
+    assert win.stack.currentIndex() == 2 and page.graphicsEffect() is not None
+    qtbot.waitUntil(lambda: page.graphicsEffect() is None, timeout=2000)
+    win.show_view(2)                                    # same view again: no fade
+    assert page.graphicsEffect() is None
+
+
+@pytest.mark.parametrize(("build", "ok"), [(19045, False), (22000, False), (22621, True), (26100, True)])
+def test_mica_only_on_windows_11_22h2_or_later(monkeypatch, build, ok):
+    monkeypatch.setattr(backdrop, "windows_build", lambda: build)
+    assert backdrop.mica_supported() is ok
+
+
+def test_backdrop_asks_dwm_for_mica_only_when_supported(monkeypatch):
+    dwm = mock.Mock()
+    dwm.DwmSetWindowAttribute.return_value = 0
+    monkeypatch.setattr(backdrop.sys, "platform", "win32")
+    monkeypatch.setattr(backdrop.ctypes, "windll", mock.Mock(dwmapi=dwm), raising=False)
+    assert backdrop.apply(1234, mica=False) is False
+    attrs = [c.args[1] for c in dwm.DwmSetWindowAttribute.call_args_list]
+    assert attrs == [backdrop.DWMWA_USE_IMMERSIVE_DARK_MODE]          # Windows 10: dark title bar only
+    dwm.reset_mock()
+    assert backdrop.apply(1234, mica=True) is True
+    attrs = [c.args[1] for c in dwm.DwmSetWindowAttribute.call_args_list]
+    assert backdrop.DWMWA_SYSTEMBACKDROP_TYPE in attrs and dwm.DwmExtendFrameIntoClientArea.called
+
+
+def test_backdrop_reports_failure_when_dwm_refuses(monkeypatch):
+    dwm = mock.Mock()
+    dwm.DwmSetWindowAttribute.return_value = -2147024809     # E_INVALIDARG, as older Windows returns
+    monkeypatch.setattr(backdrop.sys, "platform", "win32")
+    monkeypatch.setattr(backdrop.ctypes, "windll", mock.Mock(dwmapi=dwm), raising=False)
+    assert backdrop.apply(1234, mica=True) is False

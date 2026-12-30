@@ -7,8 +7,8 @@ COLORS = {"synced": "#2ee59d", "outofsync": "#ffb347", "error": "#ff5470", "stop
 LABELS = {"synced": "In sync", "outofsync": "Out of sync", "error": "Error", "stopped": "Stopped"}
 
 
-def mix(c1: str, c2: str, k: float) -> QColor:
-    """Blend two colours: k=0 gives `c1`, k=1 gives `c2`."""
+def mix(c1: str | QColor, c2: str | QColor, k: float) -> QColor:
+    """Blend two colours (names or QColors): k=0 gives `c1`, k=1 gives `c2`."""
     a, b = QColor(c1), QColor(c2)
     return QColor(int(a.red() + (b.red() - a.red()) * k), int(a.green() + (b.green() - a.green()) * k),
                   int(a.blue() + (b.blue() - a.blue()) * k))

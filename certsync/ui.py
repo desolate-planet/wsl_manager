@@ -4,12 +4,33 @@ from __future__ import annotations
 import math
 import time
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QConicalGradient, QFont, QLinearGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtCore import (
+    QEasingCurve,
+    QPointF,
+    QPropertyAnimation,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QConicalGradient,
+    QFont,
+    QGuiApplication,
+    QLinearGradient,
+    QPainter,
+    QPen,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -21,6 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import backdrop
 from . import settings as settings_mod
 from .about_ui import AboutDialog
 from .backend import DistroStatus
@@ -34,6 +56,15 @@ from .views import HealthView, LogsView
 STATE_WORD = {"synced": "In sync", "outofsync": "Needs a sync", "error": "Couldn't check", "asleep": "Asleep"}
 STATE_COLOR = {"synced": COLORS["synced"], "outofsync": COLORS["outofsync"], "error": COLORS["error"],
                "asleep": COLORS["stopped"]}
+EASE_SECONDS = 0.6           # how long a radar dot takes to change colour
+FADE_MS = 160                # cross-view fade
+MOOD_MS = 700                # how long the background glow takes to change colour
+
+
+def smooth(t: float) -> float:
+    """Ease in and out over 0..1 (smoothstep), clamped."""
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
 
 
 class Radar(QWidget):
@@ -45,13 +76,27 @@ class Radar(QWidget):
         self.statuses: list[DistroStatus] = []
         self.angle = 0.0
         self.pings: dict[str, float] = {}
+        self.fades: dict[str, tuple[QColor, QColor, float]] = {}    # name -> (from, to, start time)
         t = QTimer(self)
         t.timeout.connect(self._tick)
         t.start(33)
 
     def set_statuses(self, statuses: list[DistroStatus]):
-        """Show these distros, sorted by name so dots keep their place."""
+        """Show these distros, sorted by name so dots keep their place. A dot that changes state eases to its colour."""
+        now = time.time()
+        for st in statuses:
+            target = QColor(STATE_COLOR[st.state])
+            if st.name not in self.fades:
+                self.fades[st.name] = (target, target, 0.0)
+            elif self.fades[st.name][1] != target:
+                self.fades[st.name] = (self.color(st.name, now), target, now)
         self.statuses = sorted(statuses, key=lambda s: s.name.lower())
+
+    def color(self, name: str, now: float) -> QColor:
+        """The colour dot `name` shows at time `now`, part way through any change."""
+        start_col, end_col, start = self.fades[name]
+        t = (now - start) / EASE_SECONDS
+        return QColor(end_col) if t >= 0.999 else mix(start_col, end_col, smooth(t))
 
     def _tick(self):
         self.angle = (self.angle + 0.9) % 360        # one turn about every 13 seconds
@@ -101,7 +146,7 @@ class Radar(QWidget):
         for i, st in enumerate(self.statuses):
             x, y = self.position(i, n, r)
             pt = QPointF(x, y)
-            col = QColor(STATE_COLOR[st.state])
+            col = self.color(st.name, now)
             if (self.angle - (-math.degrees(math.atan2(y, x))) % 360) % 360 < 4:
                 self.pings[st.name] = now                 # the sweep just passed this dot
             glow = max(0.0, 1 - (now - self.pings.get(st.name, 0)) / 1.8)
@@ -211,6 +256,16 @@ class Window(QWidget):
         self.setWindowIcon(raccoon_icon())
         self.setStyleSheet(STYLE)
         self.resize(980, 600)
+        self.mica = backdrop.mica_supported() and QGuiApplication.platformName() == "windows"
+        if self.mica:
+            self.setAttribute(Qt.WA_TranslucentBackground)       # must be set before the native window exists
+        self._chrome_done = False
+        self.mood = QColor(COLORS["synced"])                     # the background glow follows the overall state
+        self._mood = QVariantAnimation(self)
+        self._mood.setDuration(MOOD_MS)
+        self._mood.setEasingCurve(QEasingCurve.InOutCubic)
+        self._mood.valueChanged.connect(self._on_mood)
+        self._fade: QPropertyAnimation | None = None
 
         logo = QLabel()
         logo.setPixmap(raccoon_pixmap(40))
@@ -320,10 +375,43 @@ class Window(QWidget):
         main.addWidget(self.stack, 1)
 
     def show_view(self, i: int):
-        """Show Sync (0), Health (1) or Logs (2)."""
+        """Show Sync (0), Health (1) or Logs (2), with a short fade-in."""
+        changed = i != self.stack.currentIndex()
         self.stack.setCurrentIndex(i)
         for k, b in enumerate(self.views):
             b.setChecked(k == i)
+        if changed and self.isVisible():
+            self._fade_in(self.stack.widget(i))
+
+    def _fade_in(self, page: QWidget):
+        if self._fade is not None:
+            self._fade.stop()
+            self._fade.finished.emit()
+        effect = QGraphicsOpacityEffect(page)
+        page.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", self)
+        anim.setDuration(FADE_MS)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+        anim.finished.connect(lambda: page.setGraphicsEffect(None))     # drop the effect once done; it costs a repaint
+        anim.finished.connect(lambda: setattr(self, "_fade", None))
+        self._fade = anim
+        anim.start()
+
+    def set_mood(self, color: str):
+        """Ease the background glow to `color`."""
+        target = QColor(color)
+        if target == self.mood and self._mood.state() != QVariantAnimation.Running:
+            return
+        self._mood.stop()
+        self._mood.setStartValue(QColor(self.mood))
+        self._mood.setEndValue(target)
+        self._mood.start()
+
+    def _on_mood(self, c: QColor):
+        self.mood = QColor(c)
+        self.update()
 
     def show_snapshot(self, snap: Snapshot, v: Verdict):
         """Show a check: the answer, the button and the distro list."""
@@ -333,6 +421,7 @@ class Window(QWidget):
         self.detail.setText(v.detail)
         self.detail.setVisible(bool(v.detail))
         self.button.setVisible(v.state == "outofsync")
+        self.set_mood(STATE_COLOR[v.state])
         self.radar.set_statuses(snap.statuses)
         self.health.set_distros(snap.statuses)
         self.logs.set_distros(snap.statuses)
@@ -357,18 +446,34 @@ class Window(QWidget):
         self.progress.setMaximum(max(total, 1))
         self.progress.setValue(done)
 
+    def showEvent(self, e):
+        """Apply the Windows chrome (dark title bar, and Mica on Windows 11) once the native window exists."""
+        super().showEvent(e)
+        if not self._chrome_done and QGuiApplication.platformName() == "windows":
+            self._chrome_done = True
+            took = backdrop.apply(int(self.winId()), self.mica)
+            if self.mica and not took:
+                self.mica = False                  # DWM said no: paint the normal opaque background instead
+                self.update()
+
     def paintEvent(self, _):
-        """Dark gradient backdrop with two soft colour glows and a faint grid."""
+        """Dark gradient backdrop (see-through over Mica), a brand glow, a glow in the state colour, a faint grid."""
         p = QPainter(self)
         w, h = self.width(), self.height()
+        alpha = 175 if self.mica else 255
         g = QLinearGradient(0, 0, w, h)
-        g.setColorAt(0, QColor("#070a11"))
-        g.setColorAt(1, QColor("#131929"))
+        for at, color in ((0, "#070a11"), (1, "#131929")):
+            c = QColor(color)
+            c.setAlpha(alpha)
+            g.setColorAt(at, c)
+        if self.mica:
+            p.setCompositionMode(QPainter.CompositionMode_Source)    # replace, so Mica shows through evenly
         p.fillRect(self.rect(), g)
-        for cx, cy, color in ((0.15, 0.2, "#e95420"), (0.88, 0.85, "#2ee59d")):
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        for cx, cy, color, strength in ((0.12, 0.12, QColor("#e95420"), 30), (0.3, 0.58, self.mood, 46)):
             rg = QRadialGradient(QPointF(w * cx, h * cy), max(w, h) * 0.5)
             c = QColor(color)
-            c.setAlpha(40)
+            c.setAlpha(strength)
             rg.setColorAt(0, c)
             c.setAlpha(0)
             rg.setColorAt(1, c)
