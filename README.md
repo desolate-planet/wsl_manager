@@ -11,7 +11,7 @@ When new company certificates arrive on Windows, WSL distros stop trusting inter
 - **Sync automatically** does the sync for you instead of notifying. **Start with Windows** starts the app in the tray when you log in.
 - Running distros are checked every 30 seconds. Sleeping distros are never started; they are checked once they run.
 - **Health** shows each distro's CPU, memory and disk, with a line of recent CPU. Readings are taken only while the view is open.
-- **Logs** shows a distro's recent journal, kernel log and syslog, with problems tinted, an All / Problems switch and search.
+- **Logs** shows a distro's recent journal, kernel log and syslog, with problems tinted. Filter by All / Problems, by source (System or Kernel) and by search. **Export** saves what is on screen, with a header naming the distro, its sync state, the time and the filters, ready to attach to an issue.
 
 A sync copies the Windows root certificates (LocalMachine and CurrentUser) into `/usr/local/share/ca-certificates/wsl-certsync/` and runs `update-ca-certificates` as root.
 

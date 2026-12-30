@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import html
+import platform
+import re
 from collections import deque
+from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -20,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import __version__
 from .backend import DistroStatus, Sample
 from .engine import line_level
 from .theme import COLORS
@@ -27,6 +33,8 @@ from .theme import COLORS
 TEAL, AMBER, RED, GREY = COLORS["synced"], COLORS["outofsync"], COLORS["error"], COLORS["stopped"]
 CARD_W, CARD_H, GAP = 292, 168, 14
 HISTORY = 40                    # readings kept for the CPU line, about two minutes
+STATE_WORDS = {"synced": "In sync", "outofsync": "Needs a sync", "error": "Couldn't check",
+               "asleep": "Asleep"}
 LEVEL_COLOR = {"info": "#aeb7cc", "warn": AMBER, "error": "#ff7a8a"}
 FIELD_STYLE = ("background:rgba(255,255,255,0.06); color:#e6e9f2; border:1px solid rgba(255,255,255,0.12);"
                "border-radius:8px; padding:6px 10px;")
@@ -227,8 +235,49 @@ class HealthView(QWidget):
 
 # ---------------------------------------------------------------- logs
 
+SOURCES = {"all": None, "system": ("journal", "syslog"), "kernel": ("dmesg",)}
+SOURCE_LABEL = {"all": "All sources", "system": "System", "kernel": "Kernel"}
+
+
+def dedupe(lines: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Drop syslog lines that repeat a journal line; on most distros syslog is a copy of the journal."""
+    journal = {text for src, text in lines if src == "journal"}
+    return [(src, text) for src, text in lines if not (src == "syslog" and text in journal)]
+
+
+def export_text(distro: str, lines: list[tuple[str, str, str]], *, state: str, source: str, problems_only: bool,
+                search: str, total: int, when: datetime) -> str:
+    """Plain-text export for attaching to an issue: a short header, then the lines exactly as shown."""
+    filters = [SOURCE_LABEL[source]] + (["problems only"] if problems_only else []) + \
+        ([f"search \"{search}\""] if search else [])
+    header = [
+        f"WSL CertSync log export, version {__version__}",
+        f"Distro:      {distro}",
+        f"Sync state:  {state}",
+        f"Exported:    {when.strftime('%Y-%m-%d %H:%M:%S')} ({platform.platform()})",
+        f"Filters:     {', '.join(filters)}",
+        f"Lines:       {len(lines)} of {total}",
+        "-" * 72,
+    ]
+    return "\n".join(header + [f"[{src}] {text}" for src, text, _ in lines]) + "\n"
+
+
+def pill(buttons) -> QFrame:
+    """Group segment buttons in one rounded pill, like the view switch in the header."""
+    frame = QFrame()
+    frame.setObjectName("segbar")
+    frame.setStyleSheet("QFrame#segbar{background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);"
+                        "border-radius:18px;}")
+    lay = QHBoxLayout(frame)
+    lay.setContentsMargins(3, 3, 3, 3)
+    lay.setSpacing(2)
+    for b in buttons:
+        lay.addWidget(b)
+    return frame
+
+
 class LogsView(QWidget):
-    """Recent logs of one distro, easy to read: problems tinted, with a Problems-only switch and a search box."""
+    """Recent logs of one distro, easy to read, filter and export as evidence."""
 
     fetch = Signal(str)
 
@@ -236,34 +285,52 @@ class LogsView(QWidget):
         super().__init__()
         self.lines: list[tuple[str, str]] = []
         self.loaded: str | None = None
+        self.states: dict[str, str] = {}
+        self.source = "all"
         self.distro = QComboBox()
-        self.distro.setMinimumWidth(220)
+        self.distro.setMinimumWidth(200)
         self.distro.setStyleSheet(
             f"QComboBox{{{FIELD_STYLE}}} QComboBox::drop-down{{border:none;width:22px;}}"
             "QComboBox QAbstractItemView{background:#10141f;color:#e6e9f2;selection-background-color:#e95420;"
             "border:1px solid rgba(255,255,255,0.15);outline:0;}")
-        self.all_btn, self.problems_btn = QPushButton("All"), QPushButton("Problems")
-        for b in (self.all_btn, self.problems_btn):
-            b.setObjectName("seg")
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-        self.all_btn.setChecked(True)
+
+        def seg(labels):
+            buttons = {}
+            for key, label in labels:
+                b = QPushButton(label)
+                b.setObjectName("seg")
+                b.setCheckable(True)
+                b.setCursor(Qt.PointingHandCursor)
+                buttons[key] = b
+            return buttons
+
+        self.level_btns = seg((("all", "All"), ("problems", "Problems")))
+        self.src_btns = seg((("all", "All sources"), ("system", "System"), ("kernel", "Kernel")))
+        self.level_btns["all"].setChecked(True)
+        self.src_btns["all"].setChecked(True)
+        self.problems_btn = self.level_btns["problems"]
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search")
         self.search.setStyleSheet(FIELD_STYLE)
         self.refresh = QPushButton("Refresh")
-        self.refresh.setObjectName("ghost")
-        self.refresh.setStyleSheet("padding:6px 16px;")
+        self.export = QPushButton("Export")
+        for b in (self.refresh, self.export):
+            b.setObjectName("ghost")
+            b.setStyleSheet("padding:6px 16px;")
         self.count = QLabel()
         self.count.setObjectName("sub")
+
         bar = QHBoxLayout()
         bar.addWidget(self.distro)
-        bar.addSpacing(8)
-        bar.addWidget(self.all_btn)
-        bar.addWidget(self.problems_btn)
-        bar.addSpacing(8)
+        bar.addSpacing(10)
+        bar.addWidget(pill(self.level_btns.values()))
+        bar.addSpacing(6)
+        self.src_pill = pill(self.src_btns.values())
+        bar.addWidget(self.src_pill)
+        bar.addSpacing(10)
         bar.addWidget(self.search, 1)
         bar.addWidget(self.refresh)
+        bar.addWidget(self.export)
 
         self.text = QTextEdit()
         self.text.setReadOnly(True)
@@ -278,9 +345,13 @@ class LogsView(QWidget):
 
         self.distro.currentIndexChanged.connect(lambda _: self.request())
         self.refresh.clicked.connect(lambda: self.request(force=True))
-        self.all_btn.clicked.connect(lambda: self._set_problems(False))
-        self.problems_btn.clicked.connect(lambda: self._set_problems(True))
+        self.export.clicked.connect(self.save)
+        for key, b in self.level_btns.items():
+            b.clicked.connect(lambda _=False, key=key: self._pick(self.level_btns, key))
+        for key, b in self.src_btns.items():
+            b.clicked.connect(lambda _=False, key=key: self.set_source(key))
         self.search.textChanged.connect(lambda _: self.render())
+        self._update_buttons()
 
     def showEvent(self, e):
         """Load the selected distro's logs the first time the view is shown."""
@@ -289,6 +360,7 @@ class LogsView(QWidget):
 
     def set_distros(self, statuses: list[DistroStatus]):
         """List the running distros, keeping the current choice."""
+        self.states = {s.name: s.state for s in statuses}
         current = self.distro.currentText()
         names = sorted((s.name for s in statuses if s.running), key=str.lower)
         if names == [self.distro.itemText(i) for i in range(self.distro.count())]:
@@ -322,21 +394,43 @@ class LogsView(QWidget):
             self.lines = []
             self.text.clear()
             self.count.setText(f"Couldn't read the logs: {error}")
+            self._update_buttons()
             return
-        self.lines = lines
+        self.lines = dedupe(lines)
+        have = {src for src, _ in self.lines}
+        if not (have & {"journal", "syslog"} and "dmesg" in have):
+            self.source = "all"                   # only one kind of log: nothing to choose between
+        self._update_buttons()
         self.render()
 
-    def _set_problems(self, on: bool):
-        self.all_btn.setChecked(not on)
-        self.problems_btn.setChecked(on)
+    def _pick(self, group: dict, key: str):
+        for k, b in group.items():
+            b.setChecked(k == key)
         self.render()
+
+    def set_source(self, key: str):
+        """Show all sources, system logs (journal and syslog) or the kernel log."""
+        self.source = key
+        self._pick(self.src_btns, key)
+
+    def _update_buttons(self):
+        """Offer a source only if this distro has it, and the source switch only if there is a choice."""
+        have = {src for src, _ in self.lines}
+        system, kernel = bool(have & {"journal", "syslog"}), "dmesg" in have
+        self.src_pill.setVisible(system and kernel)
+        for key, b in self.src_btns.items():
+            b.setChecked(key == self.source)
+        self.export.setEnabled(bool(self.lines))
 
     def visible_lines(self) -> list[tuple[str, str, str]]:
-        """The lines that pass the Problems switch and the search, as (source, text, level)."""
+        """The lines that pass the source, Problems and search filters, as (source, text, level)."""
         q = self.search.text().strip().lower()
         problems_only = self.problems_btn.isChecked()
+        wanted = SOURCES[self.source]
         out = []
         for src, text in self.lines:
+            if wanted and src not in wanted:
+                continue
             level = line_level(text)
             if problems_only and level == "info":
                 continue
@@ -352,10 +446,36 @@ class LogsView(QWidget):
         rows = []
         for src, text, level in shown:
             mark = f"<span style='color:{LEVEL_COLOR[level]}'>▍</span>" if level != "info" else "&nbsp;"
-            tag = src.ljust(8).replace(' ', '&nbsp;')
+            tag = src.ljust(8).replace(" ", "&nbsp;")
             rows.append(f"<div style='margin:1px 0'>{mark}<span style='color:#5f6880'>{tag}</span>"
                         f"<span style='color:{LEVEL_COLOR[level]}'>{html.escape(text)}</span></div>")
         self.text.setHtml("".join(rows) or "<div style='color:#7d869c'>Nothing to show.</div>")
         self.text.verticalScrollBar().setValue(self.text.verticalScrollBar().maximum())
         self.count.setText(f"{len(self.lines)} lines · {problems} look like problems"
                            + (f" · showing {len(shown)}" if len(shown) != len(self.lines) else ""))
+
+    def export_contents(self, when: datetime | None = None) -> str:
+        """The export file's text for what is on screen now."""
+        name = self.distro.currentText()
+        return export_text(name, self.visible_lines(), state=STATE_WORDS.get(self.states.get(name, ""), "unknown"),
+                           source=self.source, problems_only=self.problems_btn.isChecked(),
+                           search=self.search.text().strip(), total=len(self.lines), when=when or datetime.now())
+
+    def default_path(self, when: datetime | None = None) -> Path:
+        """Where the save dialog starts: Documents, named after the distro and time."""
+        when = when or datetime.now()
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "-", self.distro.currentText()) or "distro"
+        return Path.home() / "Documents" / f"{safe}-logs-{when.strftime('%Y%m%d-%H%M')}.txt"
+
+    def save(self):
+        """Ask where to save, then write what is on screen."""
+        when = datetime.now()
+        path, _ = QFileDialog.getSaveFileName(self, "Export logs", str(self.default_path(when)),
+                                              "Text files (*.txt);;All files (*)")
+        if not path:
+            return
+        try:
+            Path(path).write_text(self.export_contents(when), encoding="utf-8")
+            self.count.setText(f"Exported {len(self.visible_lines())} lines to {path}")
+        except OSError as e:
+            self.count.setText(f"Couldn't export: {e}")

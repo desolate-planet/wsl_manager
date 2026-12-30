@@ -1,15 +1,16 @@
-"""Health readings and logs: parsing, the Monitor engine, and the two views."""
+﻿"""Health readings and logs: parsing, the Monitor engine, and the two views."""
 from __future__ import annotations
 
+from datetime import datetime
 from unittest import mock
 
 import pytest
 
-from certsync import backend, engine
+from certsync import __version__, backend, engine, views
 from certsync.backend import DistroStatus, Sample
 from certsync.demo import DemoFleet
 from certsync.engine import Monitor, cpu_percent, line_level
-from certsync.views import HealthView, LogsView, level_color, uptime_text
+from certsync.views import HealthView, LogsView, dedupe, level_color, uptime_text
 from tests.conftest import completed
 
 PROBE_OUT = "up=3600\nmemtotal=16000\nmem=800\nprocs=42\njiffies=12345\ndisk=71\nncpu=8\n"
@@ -147,3 +148,69 @@ def test_logs_view_ignores_results_for_another_distro_and_shows_errors(qtbot):
     assert view.lines == []
     view.on_logs("u", None, "wsl hung")
     assert "wsl hung" in view.count.text()
+
+
+# ---------------------------------------------------------------- sources and export
+
+def logs_view(qtbot, lines, state="synced"):
+    view = LogsView()
+    qtbot.addWidget(view)
+    view.set_distros([DistroStatus("u", True, installed=set() if state == "synced" else None)])
+    view.on_logs("u", lines, "")
+    return view
+
+
+MIXED = [("journal", "Dec 30 sshd: Accepted"), ("syslog", "Dec 30 sshd: Accepted"),      # duplicate of the journal
+         ("syslog", "Dec 30 cron: ran"), ("dmesg", "[1.0] Out of memory: Killed process 9")]
+
+
+def test_syslog_copies_of_journal_lines_are_dropped():
+    assert dedupe(MIXED) == [MIXED[0], MIXED[2], MIXED[3]]
+
+
+def test_source_switch(qtbot):
+    view = logs_view(qtbot, MIXED)
+    assert view.src_pill.isVisibleTo(view)
+    view.set_source("kernel")
+    assert [s for s, _, _ in view.visible_lines()] == ["dmesg"]
+    view.set_source("system")
+    assert [s for s, _, _ in view.visible_lines()] == ["journal", "syslog"]
+
+
+def test_source_switch_is_hidden_when_there_is_only_one_kind(qtbot):
+    view = logs_view(qtbot, [("dmesg", "[1.0] boot")])
+    assert not view.src_pill.isVisibleTo(view) and view.source == "all"
+
+
+def test_export_has_a_header_and_exactly_the_shown_lines(qtbot):
+    view = logs_view(qtbot, MIXED)
+    view.problems_btn.click()
+    text = view.export_contents(datetime(2026, 1, 5, 9, 30))
+    head, body = text.split("-" * 72 + "\n")
+    assert "Distro:      u" in head and "Sync state:  In sync" in head
+    assert "Exported:    2026-01-05 09:30:00" in head and "Filters:     All sources, problems only" in head
+    assert "Lines:       1 of 3" in head and f"version {__version__}" in head
+    assert body == "[dmesg] [1.0] Out of memory: Killed process 9\n"
+
+
+def test_export_writes_the_file(qtbot, tmp_path, monkeypatch):
+    view = logs_view(qtbot, MIXED)
+    target = tmp_path / "evidence.txt"
+    monkeypatch.setattr(views.QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
+    view.save()
+    assert target.read_text(encoding="utf-8").startswith("WSL CertSync log export")
+    assert str(target) in view.count.text()
+
+
+def test_export_is_cancelled_quietly(qtbot, monkeypatch):
+    view = logs_view(qtbot, MIXED)
+    monkeypatch.setattr(views.QFileDialog, "getSaveFileName", lambda *a, **k: ("", ""))
+    view.save()
+    assert "Exported" not in view.count.text()
+
+
+def test_default_export_name_is_safe_for_windows(qtbot):
+    view = LogsView()
+    qtbot.addWidget(view)
+    view.set_distros([DistroStatus("Ubuntu 24.04:dev", True)])
+    assert view.default_path(datetime(2026, 1, 5, 9, 30)).name == "Ubuntu-24.04-dev-logs-20260105-0930.txt"
