@@ -9,11 +9,11 @@ from unittest import mock
 
 import pytest
 
-from certsync import backend, engine
-from certsync.backend import DistroStatus
-from certsync.demo import DemoFleet
-from certsync.engine import Snapshot, SyncEngine, verdict
 from tests.conftest import cert, completed, status
+from wslwatch import backend, engine
+from wslwatch.backend import DistroStatus
+from wslwatch.demo import DemoFleet
+from wslwatch.engine import Snapshot, SyncEngine, verdict
 
 # ---------------------------------------------------------------- backend
 
@@ -179,7 +179,7 @@ def test_overlapping_rounds_are_skipped(qapp, b):
 
 def test_demo_sync(qapp, b):
     eng = SyncEngine(DemoFleet(14))
-    with mock.patch("certsync.demo.time.sleep"):
+    with mock.patch("wslwatch.demo.time.sleep"):
         before = eng.run_once()
         state = verdict(before).state
         after = eng.run_once(sync=True)

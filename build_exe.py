@@ -1,4 +1,4 @@
-"""Build a single-file ``dist/WSL CertSync.exe`` with the raccoon icon.
+"""Build a single-file ``dist/WSL Watch.exe`` with the raccoon icon.
 
     .venv\\Scripts\\pip install -r requirements-dev.txt
     .venv\\Scripts\\python build_exe.py
@@ -12,14 +12,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-NAME = "WSL CertSync"
+NAME = "WSL Watch"
 
 
 def main() -> int:
     """Render the icon, then run PyInstaller."""
     from PySide6.QtGui import QGuiApplication
 
-    from certsync.icon import write_ico
+    from wslwatch.icon import write_ico
 
     app = QGuiApplication([])  # noqa: F841 - painting the icon needs a Qt application
     ico = write_ico(ROOT / "build" / "raccoon.ico")

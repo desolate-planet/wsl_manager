@@ -7,9 +7,9 @@ import sys
 
 import pytest
 
-from certsync import settings
-from certsync.icon import ICO_SIZES, ico_bytes, raccoon_pngs
-from certsync.settings import Settings, autostart_enabled, launch_command, set_autostart
+from wslwatch import settings
+from wslwatch.icon import ICO_SIZES, ico_bytes, raccoon_pngs
+from wslwatch.settings import Settings, autostart_enabled, launch_command, migrate_autostart, set_autostart
 
 # ---------------------------------------------------------------- settings file
 
@@ -75,18 +75,37 @@ class FakeReg:
 def test_autostart_on_off():
     reg = FakeReg()
     assert not autostart_enabled(reg)
-    set_autostart(True, reg, command='"C:\\Apps\\WSL CertSync.exe" --hidden')
-    assert autostart_enabled(reg) and reg.values["WSL CertSync"] == '"C:\\Apps\\WSL CertSync.exe" --hidden'
+    set_autostart(True, reg, command='"C:\\Apps\\WSL Watch.exe" --hidden')
+    assert autostart_enabled(reg) and reg.values["WSL Watch"] == '"C:\\Apps\\WSL Watch.exe" --hidden'
     set_autostart(False, reg)
     set_autostart(False, reg)          # removing twice is fine
     assert not autostart_enabled(reg)
 
 
+
+def test_old_certsync_settings_carry_over(tmp_path, monkeypatch):
+    new, old = tmp_path / "wsl-watch" / "settings.json", tmp_path / "wsl-certsync" / "settings.json"
+    old.parent.mkdir()
+    old.write_text(json.dumps({"auto_sync": True}), encoding="utf-8")
+    monkeypatch.setattr(settings, "SETTINGS_FILE", new)
+    assert Settings.load(legacy=old).auto_sync is True          # no new file yet: read the old one
+    Settings(auto_sync=False).save(new)
+    assert Settings.load(legacy=old).auto_sync is False         # once saved, the new file wins
+
+
+def test_old_certsync_autostart_entry_is_replaced():
+    reg = FakeReg()
+    assert migrate_autostart(reg) is False and reg.values == {}
+    reg.values["WSL CertSync"] = '"C:\\Python\\pythonw.exe" -m certsync --hidden'
+    assert migrate_autostart(reg) is True
+    assert "WSL CertSync" not in reg.values
+    assert reg.values["WSL Watch"].endswith(("-m wslwatch --hidden", '" --hidden'))
+
 def test_launch_command_for_source_and_exe(monkeypatch):
-    assert launch_command().endswith("-m certsync --hidden")
+    assert launch_command().endswith("-m wslwatch --hidden")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", r"C:\Apps\WSL CertSync.exe")
-    assert launch_command() == '"C:\\Apps\\WSL CertSync.exe" --hidden'
+    monkeypatch.setattr(sys, "executable", r"C:\Apps\WSL Watch.exe")
+    assert launch_command() == '"C:\\Apps\\WSL Watch.exe" --hidden'
 
 
 # ---------------------------------------------------------------- icon

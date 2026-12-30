@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 
 CREATE_NO_WINDOW = 0x08000000
-DEST_DIR = "/usr/local/share/ca-certificates/wsl-certsync"
+DEST_DIR = "/usr/local/share/ca-certificates/wsl-certsync"   # the app's old name; kept so existing syncs still count
 
 
 @dataclass(frozen=True)

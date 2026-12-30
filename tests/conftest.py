@@ -8,8 +8,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # before any Qt import
 
-from certsync import backend  # noqa: E402
-from certsync.backend import DistroStatus, WinCert  # noqa: E402
+from wslwatch import backend  # noqa: E402
+from wslwatch.backend import DistroStatus, WinCert  # noqa: E402
 
 
 def completed(stdout: bytes | str = b"", returncode: int = 0, stderr: bytes = b"") -> subprocess.CompletedProcess:

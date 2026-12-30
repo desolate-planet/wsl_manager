@@ -5,12 +5,12 @@ from unittest import mock
 
 import pytest
 
-from certsync import AUTHOR, backdrop, engine, ui
-from certsync.about_ui import AboutDialog
-from certsync.backend import DistroStatus
-from certsync.demo import DemoFleet
-from certsync.settings import Settings
 from tests.conftest import cert
+from wslwatch import AUTHOR, backdrop, engine, ui
+from wslwatch.about_ui import AboutDialog
+from wslwatch.backend import DistroStatus
+from wslwatch.demo import DemoFleet
+from wslwatch.settings import Settings
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def test_needs_a_sync_shows_one_button_and_alerts_once(tray):
 
 def test_sync_clears_it(tray):
     tray.on_refreshed(tray.engine.run_once())
-    with mock.patch("certsync.demo.time.sleep"):
+    with mock.patch("wslwatch.demo.time.sleep"):
         tray.on_refreshed(tray.engine.run_once(sync=True))
     assert tray.win.headline.text() == "Everything is in sync"
     assert not tray.win.button.isVisibleTo(tray.win)

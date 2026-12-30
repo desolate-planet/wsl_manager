@@ -1,10 +1,10 @@
-# WSL CertSync
+# WSL Watch
 
-When new company certificates arrive on Windows, WSL distros stop trusting internal services until the certificates are copied across. WSL CertSync tells you when that is needed and does it for you.
+When new company certificates arrive on Windows, WSL distros stop trusting internal services until the certificates are copied across. WSL Watch tells you when that is needed and does it for you, and lets the team check each distro's health and logs.
 
     python -m venv .venv
     .venv\Scripts\pip install -r requirements.txt
-    .venv\Scripts\pythonw -m certsync          # add --hidden to start in the tray only
+    .venv\Scripts\pythonw -m wslwatch          # add --hidden to start in the tray only
 
 - The window answers one question: **does anything need a sync?** If so, press **Sync now**.
 - The tray icon shows the same answer, and you get one notification when a sync becomes needed.
@@ -13,14 +13,14 @@ When new company certificates arrive on Windows, WSL distros stop trusting inter
 - **Health** shows each distro's CPU, memory and disk, with a line of recent CPU. Readings are taken only while the view is open.
 - **Logs** shows a distro's recent journal, kernel log and syslog, with problems tinted. Filter by All / Problems, by source (System or Kernel) and by search. **Export** saves what is on screen, with a header naming the distro, its sync state, the time and the filters, ready to attach to an issue.
 
-A sync copies the Windows root certificates (LocalMachine and CurrentUser) into `/usr/local/share/ca-certificates/wsl-certsync/` and runs `update-ca-certificates` as root.
+A sync copies the Windows root certificates (LocalMachine and CurrentUser) into `/usr/local/share/ca-certificates/wsl-certsync/` and runs `update-ca-certificates` as root. (The folder keeps the app's old name, CertSync, so distros synced by earlier versions stay in sync.)
 
-Demo mode (simulated distros, touches nothing): `pythonw -m certsync --demo 12`
+Demo mode (simulated distros, touches nothing): `pythonw -m wslwatch --demo 12`
 
 ## Packaged exe
 
     .venv\Scripts\pip install -r requirements-dev.txt
-    .venv\Scripts\python build_exe.py          # writes dist\WSL CertSync.exe
+    .venv\Scripts\python build_exe.py          # writes dist\WSL Watch.exe
 
 The exe needs no Python. It is not code-signed, so PCs with an application control policy (common on managed office machines) will refuse it until it is signed with a company certificate or allow-listed by IT.
 
@@ -39,3 +39,5 @@ The exe needs no Python. It is not code-signed, so PCs with an application contr
 | `settings.py`, `about_ui.py`, `demo.py` | Settings and Start with Windows, the About panel, the demo fleet |
 
 The full-featured earlier version (health, logs, trust tools) is in git history at commit `a708ff8`.
+
+WSL Watch was called WSL CertSync until version 0.2.0. Settings and the Start with Windows entry carry over on first run.

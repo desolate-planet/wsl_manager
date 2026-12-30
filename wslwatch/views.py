@@ -251,7 +251,7 @@ def export_text(distro: str, lines: list[tuple[str, str, str]], *, state: str, s
     filters = [SOURCE_LABEL[source]] + (["problems only"] if problems_only else []) + \
         ([f"search \"{search}\""] if search else [])
     header = [
-        f"WSL CertSync log export, version {__version__}",
+        f"WSL Watch log export, version {__version__}",
         f"Distro:      {distro}",
         f"Sync state:  {state}",
         f"Exported:    {when.strftime('%Y-%m-%d %H:%M:%S')} ({platform.platform()})",

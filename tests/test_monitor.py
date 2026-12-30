@@ -6,12 +6,12 @@ from unittest import mock
 
 import pytest
 
-from certsync import __version__, backend, engine, views
-from certsync.backend import DistroStatus, Sample
-from certsync.demo import DemoFleet
-from certsync.engine import Monitor, cpu_percent, line_level
-from certsync.views import HealthView, LogsView, dedupe, level_color, uptime_text
 from tests.conftest import completed
+from wslwatch import __version__, backend, engine, views
+from wslwatch.backend import DistroStatus, Sample
+from wslwatch.demo import DemoFleet
+from wslwatch.engine import Monitor, cpu_percent, line_level
+from wslwatch.views import HealthView, LogsView, dedupe, level_color, uptime_text
 
 PROBE_OUT = "up=3600\nmemtotal=16000\nmem=800\nprocs=42\njiffies=12345\ndisk=71\nncpu=8\n"
 
@@ -198,7 +198,7 @@ def test_export_writes_the_file(qtbot, tmp_path, monkeypatch):
     target = tmp_path / "evidence.txt"
     monkeypatch.setattr(views.QFileDialog, "getSaveFileName", lambda *a, **k: (str(target), ""))
     view.save()
-    assert target.read_text(encoding="utf-8").startswith("WSL CertSync log export")
+    assert target.read_text(encoding="utf-8").startswith("WSL Watch log export")
     assert str(target) in view.count.text()
 
 

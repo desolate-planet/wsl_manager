@@ -45,7 +45,7 @@ class RaccoonBadge(QWidget):
 
 def details_text() -> str:
     """Version and environment details, as copied by the Copy details button."""
-    return (f"WSL CertSync {__version__}\n"
+    return (f"WSL Watch {__version__}\n"
             f"Windows {platform.release()} ({platform.version()})\n"
             f"Python {platform.python_version()}, PySide6 {PySide6.__version__}\n"
             f"{'Packaged exe' if getattr(sys, 'frozen', False) else 'Running from source'}\n"
@@ -57,12 +57,12 @@ class AboutDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("About WSL CertSync")
+        self.setWindowTitle("About WSL Watch")
         self.setWindowIcon(raccoon_icon())
         self.setStyleSheet(STYLE)
         self.setFixedWidth(560)
 
-        title = QLabel("WSL CertSync")
+        title = QLabel("WSL Watch")
         title.setObjectName("title")
         tag = QLabel("KEEP EVERY WSL DISTRO TRUSTING WHAT WINDOWS TRUSTS")
         tag.setObjectName("tag")
@@ -85,8 +85,8 @@ class AboutDialog(QDialog):
         self.credit = credit
 
         blurb = QLabel("When new company certificates arrive on Windows, WSL distros stop trusting internal "
-                       "services until the certificates are copied across. WSL CertSync tells you when that is "
-                       "needed and does it for you.")
+                       "services until the certificates are copied across. WSL Watch tells you when that is "
+                       "needed and does it for you, and shows each distro's health and logs.")
         blurb.setWordWrap(True)
         blurb.setStyleSheet("color:#aeb7cc; font-size:12px;")
 

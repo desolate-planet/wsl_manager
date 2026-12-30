@@ -1,5 +1,5 @@
 [project]
-name = "wsl-certsync"
+name = "wsl-watch"
 version = "0.1.0"
 description = "Tray app that keeps WSL distros trusting the same root certificates as Windows."
 requires-python = ">=3.11"

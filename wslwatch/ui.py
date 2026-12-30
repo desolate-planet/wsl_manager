@@ -252,7 +252,7 @@ class Window(QWidget):
 
     def __init__(self, settings: Settings):
         super().__init__()
-        self.setWindowTitle("WSL CertSync")
+        self.setWindowTitle("WSL Watch")
         self.setWindowIcon(raccoon_icon())
         self.setStyleSheet(STYLE)
         self.resize(980, 600)
@@ -269,7 +269,7 @@ class Window(QWidget):
 
         logo = QLabel()
         logo.setPixmap(raccoon_pixmap(40))
-        title = QLabel("WSL CertSync")
+        title = QLabel("WSL Watch")
         title.setStyleSheet("font-size:20px; font-weight:700; color:white;")
         about = QPushButton("About")
         about.setObjectName("ghost")
@@ -525,7 +525,7 @@ class Tray:
         self._menu = menu
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda r: self.show_window() if r == QSystemTrayIcon.Trigger else None)
-        self.tray.setToolTip("WSL CertSync: checking…")
+        self.tray.setToolTip("WSL Watch: checking…")
         self.tray.show()
 
         self.timer = QTimer()
@@ -545,13 +545,13 @@ class Tray:
         self.monitor.targets = [s.name for s in snap.statuses if s.running]
         self.win.show_snapshot(snap, v)
         self.tray.setIcon(raccoon_icon(v.state if v.state != "asleep" else None))
-        self.tray.setToolTip(f"WSL CertSync: {v.headline}")
+        self.tray.setToolTip(f"WSL Watch: {v.headline}")
         changed, self.state = v.state != self.state, v.state
         if v.state == "outofsync" and changed:
             if self.settings.auto_sync:
                 self.engine.refresh(sync=True)
             else:
-                self.tray.showMessage("Sync needed", f"{v.headline}. Open WSL CertSync and press Sync now.",
+                self.tray.showMessage("Sync needed", f"{v.headline}. Open WSL Watch and press Sync now.",
                                       QSystemTrayIcon.Information, 6000)
 
     def on_synced(self, count: int):
@@ -567,9 +567,10 @@ class Tray:
         if on and self.state == "outofsync":
             self.engine.refresh(sync=True)
 
-    @staticmethod
-    def _autostart_state() -> bool:
+    def _autostart_state(self) -> bool:
         try:
+            if self.demo is None:
+                settings_mod.migrate_autostart()
             return settings_mod.autostart_enabled()
         except OSError:
             return False
