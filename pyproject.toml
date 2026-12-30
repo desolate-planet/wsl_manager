@@ -1,0 +1,22 @@
+[project]
+name = "wsl-certsync"
+version = "0.1.0"
+description = "Tray app that keeps WSL distros trusting the same root certificates as Windows."
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.7"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "D1"]
+# D105 magic methods, D107 __init__ (the class docstring covers it), D104 package __init__.
+ignore = ["D104", "D105", "D107"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"

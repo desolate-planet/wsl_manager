@@ -1,0 +1,17 @@
+verify=62 hostname mismatch
+cert
+subject=CN=*.badssl.com
+issuer=CN=YR2,O=Let's Encrypt,C=US
+sha1 Fingerprint=1B:D8:F1:90:EC:D9:B6:BD:B0:F0:52:B8:D1:E6:39:A7:92:C3:F4:92
+notAfter=Mar  1 20:02:52 2027 GMT
+cert
+subject=CN=YR2,O=Let's Encrypt,C=US
+issuer=CN=Root YR,O=ISRG,C=US
+sha1 Fingerprint=2D:74:D6:DF:D9:6E:EA:55:AD:7B:AA:FA:0D:3C:65:52:B2:DA:DC:37
+notAfter=Sep  2 23:59:59 2028 GMT
+cert
+subject=CN=Root YR,O=ISRG,C=US
+issuer=CN=ISRG Root X1,O=Internet Security Research Group,C=US
+sha1 Fingerprint=AB:9D:02:63:24:4D:D0:32:6E:B6:70:15:70:5A:66:7E:79:CF:E9:98
+notAfter=Sep  2 23:59:59 2032 GMT
+stderr=DONE

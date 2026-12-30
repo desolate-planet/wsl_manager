@@ -1,0 +1,12 @@
+verify=19 self-signed certificate in certificate chain
+cert
+subject=CN=*.badssl.com,O=BadSSL,L=San Francisco,ST=California,C=US
+issuer=CN=BadSSL Untrusted Root Certificate Authority,O=BadSSL,L=San Francisco,ST=California,C=US
+sha1 Fingerprint=EC:83:32:23:9A:C9:6A:A2:E8:54:6F:BF:BB:D6:86:A7:8F:A4:89:13
+notAfter=Dec 28 21:00:24 2028 GMT
+cert
+subject=CN=BadSSL Untrusted Root Certificate Authority,O=BadSSL,L=San Francisco,ST=California,C=US
+issuer=CN=BadSSL Untrusted Root Certificate Authority,O=BadSSL,L=San Francisco,ST=California,C=US
+sha1 Fingerprint=78:90:C8:93:4D:58:69:B2:5D:2F:8D:0D:64:6F:9A:5D:73:85:BA:85
+notAfter=Jul  2 06:31:35 2036 GMT
+stderr=DONE

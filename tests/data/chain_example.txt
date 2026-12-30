@@ -1,0 +1,22 @@
+verify=0 ok
+cert
+subject=CN=example.com
+issuer=CN=Cloudflare TLS Issuing ECC CA 3,O=SSL Corporation,C=US
+sha1 Fingerprint=E8:B1:B1:E1:D3:30:E2:AC:F9:A4:4D:C2:36:E5:16:6D:9C:52:04:28
+notAfter=Feb 22 23:53:08 2027 GMT
+cert
+subject=CN=Cloudflare TLS Issuing ECC CA 3,O=SSL Corporation,C=US
+issuer=CN=SSL.com TLS Transit ECC CA R2,O=SSL Corporation,C=US
+sha1 Fingerprint=AE:80:1E:D1:C5:5B:B5:79:D7:92:08:B0:D7:72:AC:FB:8C:C3:A2:08
+notAfter=May 27 19:49:44 2035 GMT
+cert
+subject=CN=SSL.com TLS Transit ECC CA R2,O=SSL Corporation,C=US
+issuer=CN=SSL.com TLS ECC Root CA 2022,O=SSL Corporation,C=US
+sha1 Fingerprint=E1:51:88:4D:AE:92:4B:08:EF:26:46:01:21:D7:79:06:D5:D1:8A:C8
+notAfter=Oct 17 17:02:22 2037 GMT
+cert
+subject=CN=SSL.com TLS ECC Root CA 2022,O=SSL Corporation,C=US
+issuer=CN=AAA Certificate Services,O=Comodo CA Limited,L=Salford,ST=Greater Manchester,C=GB
+sha1 Fingerprint=5C:85:D2:01:CA:68:B3:9F:CC:D2:4A:89:27:35:9E:F2:95:AF:83:DC
+notAfter=Dec 31 23:59:59 2028 GMT
+stderr=DONE

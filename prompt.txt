@@ -1,0 +1,6 @@
+I'd like to design an UI extension to WSL which has a try icon. I can listen for new certificates that I can synchronise on my WSL instances and determine if they are out of sync or not. 
+
+I want the UI to look really cool and slick. I'd like to use python for this as the team are a python shop. I'd like to use the resolute raccoon image for this. 
+
+Can you also implement any cool looking visual diagnostics. I really want to wow people with this
+and show them how cool it is. 
