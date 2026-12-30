@@ -18,12 +18,17 @@ A sync copies the Windows root certificates (LocalMachine and CurrentUser) into 
 
 Demo mode (simulated distros, touches nothing): `pythonw -m wslwatch --demo 12`
 
-## Packaged exe
+## Installer
 
     .venv\Scripts\pip install -r requirements-dev.txt
-    .venv\Scripts\python build_exe.py          # writes dist\WSL Watch.exe
+    winget install JRSoftware.InnoSetup                  # once, on the build PC
+    .venv\Scripts\python build_exe.py --installer       # writes dist\WSL Watch Setup <version>.exe
 
-The exe needs no Python. It is not code-signed, so PCs with an application control policy (common on managed office machines) will refuse it until it is signed with a company certificate or allow-listed by IT.
+The setup installs for the current user (no admin rights) into `%LOCALAPPDATA%\Programs\WSL Watch`, adds a Start menu shortcut, and can add a desktop shortcut and Start with Windows. Installing a newer setup upgrades in place and keeps settings. Silent install: `"WSL Watch Setup 0.2.0.exe" /VERYSILENT /TASKS=autostart`.
+
+Uninstall from **Settings > Apps > WSL Watch**. It closes the app and removes its files, shortcuts and Start with Windows entry, then asks whether to delete the settings (`%APPDATA%\wsl-watch`). Distros copied with New distro (`%LOCALAPPDATA%\wsl-watch\distros`) are never touched; delete those from the Distros view.
+
+Neither the installer nor the app is code-signed. On PCs with an application control policy (common on managed office machines) the installed app is refused until it is signed with a company certificate or allow-listed by IT. Signing belongs in the build pipeline, after `build_exe.py` and before the setup is published.
 
 ## Development
 

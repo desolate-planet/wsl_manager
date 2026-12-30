@@ -1,13 +1,16 @@
-"""Build a single-file ``dist/WSL Watch.exe`` with the raccoon icon.
+"""Build ``dist/WSL Watch.exe``, and with ``--installer`` also ``dist/WSL Watch Setup <version>.exe``.
 
     .venv\\Scripts\\pip install -r requirements-dev.txt
-    .venv\\Scripts\\python build_exe.py
+    .venv\\Scripts\\python build_exe.py --installer
 
-The exe needs no Python on the target PC. Copy it anywhere (for example ``%LOCALAPPDATA%\\Programs``) and run it;
-"Start with Windows" in the tray menu then points at wherever it lives.
+The exe needs no Python on the target PC. The installer needs Inno Setup 6 on the build PC
+(``winget install JRSoftware.InnoSetup``); set ISCC to its ISCC.exe if it is somewhere unusual.
 """
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -48,6 +51,28 @@ def main() -> int:
     ])
     exe = ROOT / "dist" / f"{NAME}.exe"
     print(f"built {exe} ({exe.stat().st_size / 1e6:.0f} MB)")
+    return build_installer() if "--installer" in sys.argv[1:] else 0
+
+
+def find_iscc() -> str | None:
+    """The Inno Setup compiler: $ISCC, then PATH, then the usual install folders."""
+    candidates = [os.environ.get("ISCC"), shutil.which("iscc"),
+                  str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe"),
+                  str(Path(os.environ.get("ProgramFiles(x86)", "")) / "Inno Setup 6" / "ISCC.exe")]
+    return next((c for c in candidates if c and Path(c).is_file()), None)
+
+
+def build_installer() -> int:
+    """Wrap the exe in a per-user installer, versioned from the package."""
+    from wslwatch import __version__
+
+    iscc = find_iscc()
+    if not iscc:
+        print("Inno Setup 6 not found. Install it with: winget install JRSoftware.InnoSetup", file=sys.stderr)
+        return 1
+    subprocess.run([iscc, "/Q", f"/DAppVersion={__version__}", str(ROOT / "installer" / "wslwatch.iss")], check=True)
+    setup = ROOT / "dist" / f"{NAME} Setup {__version__}.exe"
+    print(f"built {setup} ({setup.stat().st_size / 1e6:.0f} MB)")
     return 0
 
 
