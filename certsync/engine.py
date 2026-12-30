@@ -1,14 +1,15 @@
-"""Checks and syncs on a worker thread, and the plain-language answer shown to the user."""
+"""Checks, syncs, health readings and logs, all on worker threads, and the one-line answer shown to the user."""
 from __future__ import annotations
 
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import backend
-from .backend import DistroStatus, WinCert
+from .backend import DistroStatus, Sample, WinCert
 from .demo import DemoFleet
 
 POLL_SECONDS = 30
@@ -125,3 +126,93 @@ class SyncEngine(QObject):
                 done += ok
                 self.progress.emit(n, len(todo))
         return done
+
+
+# ---------------------------------------------------------------- health and logs
+
+HEALTH_POLL_MS = 3000
+_LEVELS = [
+    ("error", re.compile(r"\b(fatal|panic|critical|error|failed|failure|denied|refused|cannot|unable|"
+                         r"segfault|out of memory|no space left)\b", re.I)),
+    ("warn", re.compile(r"\b(warn|warning|timeout|timed out|deprecated)\b", re.I)),
+]
+
+
+def line_level(text: str) -> str:
+    """How a log line reads: ``error``, ``warn`` or ``info``, from the words in it."""
+    for level, rx in _LEVELS:
+        if rx.search(text):
+            return level
+    return "info"
+
+
+def cpu_percent(prev: tuple[int, float] | None, s: Sample) -> float | None:
+    """CPU use between two readings from the jiffy counter (100 per second per CPU), or None without a baseline."""
+    if not prev or s.jiffies < prev[0] or s.ts <= prev[1]:
+        return None
+    return min(100.0, (s.jiffies - prev[0]) / 100 / (s.ts - prev[1]) * 100 / s.ncpu)
+
+
+class Monitor(QObject):
+    """Health readings for running distros, taken only while someone is looking, and logs on request."""
+
+    health = Signal(object)          # {distro: Sample}
+    logs = Signal(str, object, str)  # distro, [(source, text)] or None, error
+
+    def __init__(self, demo: DemoFleet | None = None):
+        super().__init__()
+        self.demo = demo
+        self.targets: list[str] = []
+        self._last: dict[str, tuple[int, float]] = {}
+        self._busy = False
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+
+    def watch(self, on: bool) -> None:
+        """Start or stop taking readings every few seconds (the Health view calls this when shown or hidden)."""
+        if on and not self.timer.isActive():
+            self.timer.start(HEALTH_POLL_MS)
+            self.poll()
+        elif not on:
+            self.timer.stop()
+
+    def poll(self) -> None:
+        """Take one round of readings on a worker thread, unless one is still running."""
+        if self._busy or not self.targets:
+            return
+        self._busy = True
+        threading.Thread(target=self.poll_once, daemon=True).start()
+
+    def poll_once(self) -> dict[str, Sample]:
+        """Read every target once and emit `health`."""
+        try:
+            names = list(self.targets)
+            if self.demo:
+                samples = {n: self.demo.sample(n) for n in names}
+            else:
+                with ThreadPoolExecutor(MAX_PARALLEL) as ex:
+                    samples = dict(zip(names, ex.map(self._probe, names), strict=True))
+            self.health.emit(samples)
+            return samples
+        finally:
+            self._busy = False
+
+    def _probe(self, name: str) -> Sample:
+        s = backend.probe_distro(name)
+        prev, self._last[name] = self._last.get(name), (s.jiffies, s.ts)
+        cpu = cpu_percent(prev, s)
+        if cpu is not None:
+            s.cpu = cpu
+        return s
+
+    def fetch_logs(self, name: str) -> None:
+        """Read a distro's recent logs on a worker thread and emit `logs`."""
+        threading.Thread(target=self.fetch_logs_once, args=(name,), daemon=True).start()
+
+    def fetch_logs_once(self, name: str) -> None:
+        """Synchronous body of `fetch_logs`."""
+        try:
+            lines = self.demo.logs(name) if self.demo else backend.fetch_logs(name)
+            self.logs.emit(name, lines, "")
+        except Exception as e:  # noqa: BLE001 - shown in the logs view
+            self.logs.emit(name, None, str(e)[:200])

@@ -27,6 +27,10 @@ QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #ff9
 QPushButton:disabled { background: #3a3f50; color: #7d869c; }
 QPushButton#ghost { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); font-weight: 600; }
 QPushButton#ghost:hover { background: rgba(255,255,255,0.16); }
+QPushButton#seg { background: transparent; color: #8b93a8; border: 1px solid transparent; border-radius: 15px;
+                  padding: 5px 18px; font-weight: 600; }
+QPushButton#seg:hover { color: white; }
+QPushButton#seg:checked { background: rgba(255,255,255,0.10); color: white; border-color: rgba(255,255,255,0.14); }
 QPushButton#tab { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
                   color: #7d869c; padding: 6px 22px; font-weight: 700; }
 QPushButton#tab:hover { color: white; }

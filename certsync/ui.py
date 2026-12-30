@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QProgressBar,
     QPushButton,
+    QStackedWidget,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
@@ -24,10 +25,11 @@ from . import settings as settings_mod
 from .about_ui import AboutDialog
 from .backend import DistroStatus
 from .demo import DemoFleet
-from .engine import POLL_SECONDS, Snapshot, SyncEngine, Verdict, verdict
+from .engine import POLL_SECONDS, Monitor, Snapshot, SyncEngine, Verdict, verdict
 from .raccoon import paint_raccoon, raccoon_icon, raccoon_pixmap
 from .settings import Settings
 from .theme import COLORS, STYLE, mix
+from .views import HealthView, LogsView
 
 STATE_WORD = {"synced": "In sync", "outofsync": "Needs a sync", "error": "Couldn't check", "asleep": "Asleep"}
 STATE_COLOR = {"synced": COLORS["synced"], "outofsync": COLORS["outofsync"], "error": COLORS["error"],
@@ -199,7 +201,7 @@ class DistroRow(QWidget):
 
 
 class Window(QWidget):
-    """The main window: the radar on the left, the answer, the Sync button and the distro list on the right."""
+    """The main window. Sync (the radar and the answer) is the home view; Health and Logs sit beside it."""
 
     sync_requested = Signal()
 
@@ -218,10 +220,29 @@ class Window(QWidget):
         about.setObjectName("ghost")
         about.setStyleSheet("padding:5px 16px;")
         about.clicked.connect(lambda: AboutDialog(self).exec())
+        self.views: list[QPushButton] = []
+        seg = QFrame()
+        seg.setObjectName("segbar")
+        seg.setStyleSheet("QFrame#segbar{background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);"
+                          "border-radius:18px;}")
+        seg_lay = QHBoxLayout(seg)
+        seg_lay.setContentsMargins(3, 3, 3, 3)
+        seg_lay.setSpacing(2)
+        for i, label in enumerate(("Sync", "Health", "Logs")):
+            b = QPushButton(label)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, i=i: self.show_view(i))
+            self.views.append(b)
+            seg_lay.addWidget(b)
+        self.views[0].setChecked(True)
         head = QHBoxLayout()
         head.addWidget(logo)
         head.addSpacing(6)
         head.addWidget(title)
+        head.addStretch()
+        head.addWidget(seg)
         head.addStretch()
         head.addWidget(about)
 
@@ -281,14 +302,28 @@ class Window(QWidget):
         right.addLayout(toggles)
 
         body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
         body.addWidget(self.radar, 5)
         body.addSpacing(24)
         body.addLayout(right, 4)
+        sync_page = QWidget()
+        sync_page.setLayout(body)
+        self.health = HealthView()
+        self.logs = LogsView()
+        self.stack = QStackedWidget()
+        for page in (sync_page, self.health, self.logs):
+            self.stack.addWidget(page)
         main = QVBoxLayout(self)
         main.setContentsMargins(24, 18, 24, 18)
         main.addLayout(head)
-        main.addSpacing(6)
-        main.addLayout(body, 1)
+        main.addSpacing(14)
+        main.addWidget(self.stack, 1)
+
+    def show_view(self, i: int):
+        """Show Sync (0), Health (1) or Logs (2)."""
+        self.stack.setCurrentIndex(i)
+        for k, b in enumerate(self.views):
+            b.setChecked(k == i)
 
     def show_snapshot(self, snap: Snapshot, v: Verdict):
         """Show a check: the answer, the button and the distro list."""
@@ -299,6 +334,8 @@ class Window(QWidget):
         self.detail.setVisible(bool(v.detail))
         self.button.setVisible(v.state == "outofsync")
         self.radar.set_statuses(snap.statuses)
+        self.health.set_distros(snap.statuses)
+        self.logs.set_distros(snap.statuses)
         while self.rows.count():
             w = self.rows.takeAt(0).widget()
             if w:
@@ -355,7 +392,12 @@ class Tray:
         self.demo = demo
         self.settings = settings or Settings.load()
         self.engine = SyncEngine(demo)
+        self.monitor = Monitor(demo)
         self.win = Window(self.settings)
+        self.win.health.watching.connect(self.monitor.watch)
+        self.monitor.health.connect(self.win.health.on_health)
+        self.win.logs.fetch.connect(self.monitor.fetch_logs)
+        self.monitor.logs.connect(self.win.logs.on_logs)
         self.state = ""                       # last verdict state, so alerts fire only on a change
 
         self.win.autostart.set_checked(self._autostart_state())
@@ -395,6 +437,7 @@ class Tray:
     def on_refreshed(self, snap: Snapshot):
         """Show a check, alert when a sync becomes needed, and sync straight away if auto-sync is on."""
         v = verdict(snap)
+        self.monitor.targets = [s.name for s in snap.statuses if s.running]
         self.win.show_snapshot(snap, v)
         self.tray.setIcon(raccoon_icon(v.state if v.state != "asleep" else None))
         self.tray.setToolTip(f"WSL CertSync: {v.headline}")

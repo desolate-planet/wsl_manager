@@ -10,6 +10,8 @@ When new company certificates arrive on Windows, WSL distros stop trusting inter
 - The tray icon shows the same answer, and you get one notification when a sync becomes needed.
 - **Sync automatically** does the sync for you instead of notifying. **Start with Windows** starts the app in the tray when you log in.
 - Running distros are checked every 30 seconds. Sleeping distros are never started; they are checked once they run.
+- **Health** shows each distro's CPU, memory and disk, with a line of recent CPU. Readings are taken only while the view is open.
+- **Logs** shows a distro's recent journal, kernel log and syslog, with problems tinted, an All / Problems switch and search.
 
 A sync copies the Windows root certificates (LocalMachine and CurrentUser) into `/usr/local/share/ca-certificates/wsl-certsync/` and runs `update-ca-certificates` as root.
 
@@ -30,8 +32,9 @@ The exe needs no Python. It is not code-signed, so PCs with an application contr
 | Module | What it holds |
 | --- | --- |
 | `backend.py` | Reading the Windows store, checking and syncing distros (every process call goes through `_run`) |
-| `engine.py` | Checks and syncs on a worker thread, and `verdict()`, the one-line answer |
+| `engine.py` | Checks, syncs, health readings and logs on worker threads, and `verdict()`, the one-line answer |
 | `ui.py` | The window, radar and tray icon |
+| `views.py` | The Health and Logs views |
 | `raccoon.py`, `icon.py`, `theme.py` | The neon raccoon, the .ico writer, colours and stylesheet |
 | `settings.py`, `about_ui.py`, `demo.py` | Settings and Start with Windows, the About panel, the demo fleet |
 

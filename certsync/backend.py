@@ -10,6 +10,7 @@ import json
 import subprocess
 import tarfile
 import textwrap
+import time
 from dataclasses import dataclass, field
 
 CREATE_NO_WINDOW = 0x08000000
@@ -118,3 +119,75 @@ def sync_distro(name: str, certs: list[WinCert]) -> None:
     p = _run(["wsl", "-d", name, "-u", "root", "--", "sh", "-c", cmd], input=buf.getvalue(), timeout=300)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or p.stdout).decode(errors="replace").strip()[-300:])
+
+
+# ---------------------------------------------------------------- health and logs
+
+@dataclass
+class Sample:
+    """One health reading from a running distro."""
+
+    ts: float = 0.0
+    cpu: float = 0.0          # percent of the WSL VM's CPU used by this distro's processes
+    mem_pct: float = 0.0      # of the WSL VM's memory
+    mem_mb: float = 0.0
+    disk_pct: float = 0.0
+    uptime: int = 0           # seconds
+    procs: int = 0
+    jiffies: int = 0          # CPU time counter, for working out `cpu` between two readings
+    ncpu: int = 1
+    error: str = ""
+
+
+# Read-only; sent on stdin so nothing is quoted on a command line.
+_PROBE = r"""
+awk '{printf "up=%d\n",$1}' /proc/uptime
+awk '/MemTotal/{printf "memtotal=%d\n",$2/1024}' /proc/meminfo
+ps -eo rss= 2>/dev/null | awk '{m+=$1;n++} END{printf "mem=%.0f\nprocs=%d\n",m/1024,n}'
+cat /proc/[0-9]*/stat 2>/dev/null | awk '{t+=$14+$15} END{printf "jiffies=%d\n",t}'
+df -P / | awk 'NR==2{gsub("%","",$5);print "disk="$5}'
+echo "ncpu=$(nproc 2>/dev/null || echo 1)"
+"""
+
+
+def probe_distro(name: str) -> Sample:
+    """Take one health reading inside a running distro."""
+    s = Sample(ts=time.time())
+    try:
+        p = _run(["wsl", "-d", name, "--", "sh", "-s"], input=_PROBE.encode(), timeout=25)
+        kv = dict(line.split("=", 1) for line in p.stdout.decode(errors="replace").splitlines() if "=" in line)
+        num = lambda k, d=0.0: float(kv.get(k, "").strip() or d)  # noqa: E731
+        s.uptime, s.procs, s.jiffies = int(num("up")), int(num("procs")), int(num("jiffies"))
+        s.mem_mb, s.disk_pct, s.ncpu = num("mem"), num("disk"), max(int(num("ncpu", 1)), 1)
+        s.mem_pct = 100 * s.mem_mb / max(num("memtotal", 1), 1)
+        if "up" not in kv:
+            s.error = "no reading"
+    except Exception as e:  # noqa: BLE001 - shown on the distro's card
+        s.error = str(e)
+    return s
+
+
+_LOGS = """
+for s in journal dmesg syslog; do
+  echo "##SRC $s"
+  case $s in
+    journal) journalctl --no-pager -o short -n {n} 2>/dev/null ;;
+    dmesg)   dmesg 2>/dev/null | tail -n {n} ;;
+    syslog)  [ -f /var/log/syslog ] && tail -n {n} /var/log/syslog ;;
+  esac
+done
+"""
+
+
+def fetch_logs(name: str, lines: int = 300) -> list[tuple[str, str]]:
+    """Recent lines from the distro's journal, kernel log and syslog, as (source, text). Read-only; runs as root."""
+    p = _run(["wsl", "-d", name, "-u", "root", "--", "sh", "-s"], input=_LOGS.format(n=int(lines)).encode(),
+             timeout=60)
+    out: list[tuple[str, str]] = []
+    src = "log"
+    for line in p.stdout.decode(errors="replace").splitlines():
+        if line.startswith("##SRC "):
+            src = line[6:].strip()
+        elif line.strip() and not line.startswith("-- No entries --"):
+            out.append((src, line))
+    return out
