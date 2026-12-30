@@ -41,6 +41,7 @@ def no_real_processes(monkeypatch):
         raise AssertionError("test tried to run a real process")
     monkeypatch.setattr(backend, "_run", refuse)
     monkeypatch.setattr(backend, "_spawn", refuse)
+    monkeypatch.setattr(backend, "_open", refuse)
 
 
 @pytest.fixture

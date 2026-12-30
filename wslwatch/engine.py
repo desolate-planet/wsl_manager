@@ -226,7 +226,7 @@ class Monitor(QObject):
 
 # ---------------------------------------------------------------- managing distros
 
-ACTIONS = ("start", "stop", "stop_all", "delete", "create")
+ACTIONS = ("start", "stop", "stop_all", "delete", "create", "open")
 
 
 class DistroManager(QObject):
@@ -263,6 +263,13 @@ class DistroManager(QObject):
 
     def _stop_all(self, _name):
         (self.demo or backend).stop_all()
+
+    def _open(self, name, kind: str):
+        (self.demo or backend).open_distro(name, kind)
+
+    def tools(self) -> list[str]:
+        """The ways a distro can be opened on this PC."""
+        return (self.demo or backend).open_tools()
 
     def _delete(self, name):
         (self.demo or backend).delete_distro(name)

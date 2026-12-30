@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 import textwrap
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CREATE_NO_WINDOW = 0x08000000
+CREATE_NEW_CONSOLE = 0x00000010
 DEST_DIR = "/usr/local/share/ca-certificates/wsl-certsync"   # the app's old name; kept so existing syncs still count
 
 
@@ -66,6 +68,11 @@ def _spawn(args: list[str]) -> None:
     """Start a command in the background and leave it running (used to keep a started distro awake)."""
     subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=CREATE_NO_WINDOW)
+
+
+def _open(args: list[str], console: bool = False) -> None:
+    """Start a program the user will see (a terminal, Explorer, VS Code) and leave it running."""
+    subprocess.Popen(args, creationflags=CREATE_NEW_CONSOLE if console else 0, close_fds=True)
 
 
 def _text(data: bytes) -> str:
@@ -285,3 +292,30 @@ def clone_distro(source: str, name: str, root: Path = CLONE_ROOT) -> Path:
     finally:
         tar.unlink(missing_ok=True)
     return folder
+
+
+OPEN_KINDS = ("terminal", "files", "vscode")
+
+
+def open_tools() -> list[str]:
+    """Which ways to open a distro this PC offers: always a terminal and files, VS Code if it is installed."""
+    return [k for k in OPEN_KINDS if k != "vscode" or shutil.which("code")]
+
+
+def open_distro(name: str, kind: str) -> None:
+    """Open a terminal in the distro, its files in Explorer, or VS Code connected to it. Starts it if asleep."""
+    if kind == "terminal":
+        wt = shutil.which("wt")
+        if wt:
+            _open([wt, "new-tab", "--title", name, "wsl.exe", "-d", name, "--cd", "~"])
+        else:
+            _open(["wsl.exe", "-d", name, "--cd", "~"], console=True)
+    elif kind == "files":
+        _open(["explorer.exe", f"\\\\wsl.localhost\\{name}"])
+    elif kind == "vscode":
+        code = shutil.which("code")
+        if not code:
+            raise RuntimeError("VS Code isn't installed")
+        _open([code, "--remote", f"wsl+{name}"])
+    else:
+        raise ValueError(kind)

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -26,9 +27,14 @@ from .widgets import Toggle
 
 TILE_W, TILE_H = 292, 118
 BUSY_WORD = {"start": "Starting…", "stop": "Stopping…", "stop_all": "Stopping…", "delete": "Deleting…",
-             "create": "Creating…"}
+             "create": "Creating…", "open": "Opening…"}
 DONE_WORD = {"start": "Started {}", "stop": "Stopped {}", "stop_all": "Stopped every distro",
-             "delete": "Deleted {}", "create": "Created {}"}
+             "delete": "Deleted {}", "create": "Created {}", "open": "Opened {}"}
+OPEN_LABEL = {"terminal": "Terminal", "files": "Files", "vscode": "VS Code"}
+MENU_STYLE = ("QMenu{background:#10141f; color:#e6e9f2; border:1px solid rgba(255,255,255,0.14); border-radius:10px;"
+              "padding:5px; font-family:'Segoe UI'; font-size:13px;}"
+              "QMenu::item{padding:7px 26px 7px 14px; border-radius:6px;}"
+              "QMenu::item:selected{background:rgba(233,84,32,0.85); color:white;}")
 LIST_STYLE = ("QListWidget{background:rgba(4,6,10,0.55); color:#e6e9f2; border:1px solid rgba(255,255,255,0.10);"
               "border-radius:10px; padding:4px; outline:0; font-size:13px;}"
               "QListWidget::item{padding:7px 10px; border-radius:7px;}"
@@ -230,8 +236,9 @@ class DistroTile(QFrame):
     """One distro: its state, and a Start or Stop button. Delete sits quietly to the side."""
 
     act = Signal(str, str)          # action, distro
+    opened = Signal(str, str)       # distro, how (terminal, files, vscode)
 
-    def __init__(self, name: str):
+    def __init__(self, name: str, tools: list[str] | None = None):
         super().__init__()
         self.name = name
         self.running = False
@@ -250,6 +257,16 @@ class DistroTile(QFrame):
         self.toggle.setCursor(Qt.PointingHandCursor)
         self.toggle.setStyleSheet("padding:5px 18px;")
         self.toggle.clicked.connect(lambda: self.act.emit("stop" if self.running else "start", self.name))
+        self.open = QPushButton("Open")
+        self.open.setObjectName("ghost")
+        self.open.setCursor(Qt.PointingHandCursor)
+        self.open.setStyleSheet("QPushButton{padding:5px 18px;} QPushButton::menu-indicator{width:0;}")
+        self.menu = QMenu(self.open)
+        self.menu.setStyleSheet(MENU_STYLE)
+        for kind in tools or ["terminal", "files"]:
+            a = self.menu.addAction(OPEN_LABEL[kind])
+            a.triggered.connect(lambda _=False, kind=kind: self.opened.emit(self.name, kind))
+        self.open.setMenu(self.menu)
         self.delete = QPushButton("Delete")
         self.delete.setCursor(Qt.PointingHandCursor)
         self.delete.setStyleSheet("QPushButton{background:transparent; color:#7d869c; padding:5px 6px;"
@@ -261,6 +278,7 @@ class DistroTile(QFrame):
         top.addWidget(self.title, 1)
         bottom = QHBoxLayout()
         bottom.addWidget(self.toggle)
+        bottom.addWidget(self.open)
         bottom.addStretch()
         bottom.addWidget(self.delete)
         lay = QVBoxLayout(self)
@@ -286,6 +304,7 @@ class DistroTile(QFrame):
             self.sub.setStyleSheet("color:#7d869c; font-size:12px;")
         self.toggle.setText("Stop" if running else "Start")
         self.toggle.setEnabled(not busy)
+        self.open.setEnabled(not busy)
         self.delete.setEnabled(not busy)
 
 
@@ -304,6 +323,7 @@ class DistrosView(QWidget):
         self.creating: dict[str, str] = {}       # new distros being made -> busy word
         self.catalogue: list[tuple[str, str]] | None = None
         self.dialog: NewDistroDialog | None = None
+        self.tools = ["terminal", "files"]       # ways to open a distro; the tray sets what this PC has
         self._cols = 0
         self.ask = self._ask                     # replaced in tests
 
@@ -365,8 +385,9 @@ class DistrosView(QWidget):
         for name in names:
             tile = self.tiles.get(name)
             if tile is None:
-                tile = self.tiles[name] = DistroTile(name)
+                tile = self.tiles[name] = DistroTile(name, self.tools)
                 tile.act.connect(self.on_tile)
+                tile.opened.connect(lambda n, kind: self.do("open", n, kind=kind))
             st = self.statuses.get(name)
             tile.show_state(bool(st and st.running), st.state if st else "asleep",
                             self.busy.get(name) or self.creating.get(name, ""))

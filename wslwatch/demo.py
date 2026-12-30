@@ -69,6 +69,18 @@ class DemoFleet:
         if st.installed is None:
             st.installed = set(self._win)
 
+    def open_tools(self) -> list[str]:
+        """Every way to open a distro."""
+        return ["terminal", "files", "vscode"]
+
+    def open_distro(self, name: str, kind: str) -> None:
+        """Pretend to open a distro: no window appears, but it wakes up as a real one would."""
+        self._wait(0.3)
+        st = self._find(name)
+        st.running = True
+        if st.installed is None:
+            st.installed = set(self._win)
+
     def stop_distro(self, name: str) -> None:
         """Pretend to stop a distro."""
         self._wait(0.5)

@@ -272,3 +272,56 @@ def test_new_distro_panel_explains_an_unreachable_catalogue(qtbot):
     assert "proxy said no" in d.note.text() and "copy a distro" in d.note.text()
     d.name.setText("fine-name")
     assert not d.create.isEnabled()                 # nothing to pick from
+
+
+# ---------------------------------------------------------------- opening a distro
+
+@pytest.fixture
+def opened(monkeypatch):
+    calls = []
+    monkeypatch.setattr(backend, "_open", lambda args, console=False: calls.append((args, console)))
+    return calls
+
+
+def test_terminal_opens_a_windows_terminal_tab_when_there_is_one(opened, monkeypatch):
+    monkeypatch.setattr(backend.shutil, "which", lambda cmd: r"C:\WT\wt.exe" if cmd == "wt" else None)
+    backend.open_distro("dev", "terminal")
+    assert opened == [([r"C:\WT\wt.exe", "new-tab", "--title", "dev", "wsl.exe", "-d", "dev", "--cd", "~"], False)]
+
+
+def test_terminal_falls_back_to_a_console_window(opened, monkeypatch):
+    monkeypatch.setattr(backend.shutil, "which", lambda cmd: None)
+    backend.open_distro("dev", "terminal")
+    assert opened == [(["wsl.exe", "-d", "dev", "--cd", "~"], True)]
+
+
+def test_files_open_in_explorer(opened):
+    backend.open_distro("dev", "files")
+    assert opened == [(["explorer.exe", r"\\wsl.localhost\dev"], False)]
+
+
+def test_vscode_is_offered_and_opened_only_when_installed(opened, monkeypatch):
+    monkeypatch.setattr(backend.shutil, "which", lambda cmd: None)
+    assert backend.open_tools() == ["terminal", "files"]
+    with pytest.raises(RuntimeError, match="isn't installed"):
+        backend.open_distro("dev", "vscode")
+    monkeypatch.setattr(backend.shutil, "which", lambda cmd: r"C:\Code\code.cmd" if cmd == "code" else None)
+    assert backend.open_tools() == ["terminal", "files", "vscode"]
+    backend.open_distro("dev", "vscode")
+    assert opened == [([r"C:\Code\code.cmd", "--remote", "wsl+dev"], False)]
+
+
+def test_opening_a_sleeping_demo_distro_wakes_it(fleet):
+    asleep = next(s.name for s in fleet.statuses({"A", "B"}) if not s.running)
+    assert DistroManager(fleet).run_once("open", asleep, kind="terminal") == ""
+    assert asleep in running(fleet)
+
+
+def test_open_menu_sends_the_chosen_tool(view):
+    view.tools = ["terminal", "files", "vscode"]
+    view.set_distros([status("dev", "synced"), status("fresh", "asleep")])
+    menu = view.tiles["fresh"].menu
+    assert [a.text() for a in menu.actions()] == ["Terminal", "Files", "VS Code"]
+    menu.actions()[2].trigger()
+    assert view.sent == [("open", "fresh", {"kind": "vscode"})]
+    assert view.tiles["fresh"].sub.text() == "Opening…" and not view.tiles["fresh"].open.isEnabled()

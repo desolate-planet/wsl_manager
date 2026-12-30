@@ -447,6 +447,7 @@ class Tray:
         self.monitor = Monitor(demo)
         self.manager = DistroManager(demo)
         self.win = Window(self.settings)
+        self.win.distros.tools = self.manager.tools()
         self.win.health.watching.connect(self.monitor.watch)
         self.monitor.health.connect(self.win.health.on_health)
         self.win.logs.fetch.connect(self.monitor.fetch_logs)
