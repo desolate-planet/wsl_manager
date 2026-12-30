@@ -2,6 +2,15 @@
 
 When new company certificates arrive on Windows, WSL distros stop trusting internal services until the certificates are copied across. WSL Watch tells you when that is needed and does it for you, and lets the team check each distro's health and logs.
 
+## Download
+
+[`releases/WSL-Watch-Setup-0.2.0.zip`](releases/WSL-Watch-Setup-0.2.0.zip): unzip and run `WSL Watch Setup 0.2.0.exe`. No admin rights needed; uninstall from Settings > Apps.
+SHA-256 of the setup exe: `1F92069F364FBEB794B55FCA3CF14A25406C4C54BA2C2A532921B6A94E8BBA2B`
+
+It is not code-signed, so Windows SmartScreen may warn ("More info" > "Run anyway"), and PCs with an application control policy will block the app until it is signed or allow-listed.
+
+## Run from source
+
     python -m venv .venv
     .venv\Scripts\pip install -r requirements.txt
     .venv\Scripts\pythonw -m wslwatch          # add --hidden to start in the tray only
