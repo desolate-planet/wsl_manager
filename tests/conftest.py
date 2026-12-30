@@ -1,4 +1,4 @@
-"""Shared fixtures. No test touches wsl.exe or PowerShell: `backend._run` is always faked."""
+"""Shared fixtures. No test touches wsl.exe or PowerShell: `backend._run` and `backend._spawn` are faked."""
 from __future__ import annotations
 
 import os
@@ -40,6 +40,7 @@ def no_real_processes(monkeypatch):
     def refuse(*a, **k):
         raise AssertionError("test tried to run a real process")
     monkeypatch.setattr(backend, "_run", refuse)
+    monkeypatch.setattr(backend, "_spawn", refuse)
 
 
 @pytest.fixture

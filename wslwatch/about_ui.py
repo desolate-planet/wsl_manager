@@ -18,6 +18,7 @@ FEATURES = [
     "Tells you when a WSL distro needs a certificate sync",
     "Syncs every distro that needs it with one click, or automatically",
     "Never starts a sleeping distro: it is checked as soon as it runs",
+    "Starts, stops and creates distros, and stops them all at once",
 ]
 
 

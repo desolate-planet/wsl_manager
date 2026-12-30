@@ -70,6 +70,7 @@ class SyncEngine(QObject):
         self._lock = threading.Lock()
         self.certs: list[WinCert] = []
         self.demo = demo
+        self._again = False              # a check was asked for while one was running
 
     def refresh(self, sync: bool = False) -> None:
         """Start a check (and a sync, if asked) on a worker thread. Ignored while one is running."""
@@ -78,10 +79,13 @@ class SyncEngine(QObject):
     def run_once(self, sync: bool = False) -> Snapshot | None:
         """Check every distro, sync the running ones that need it if asked, and emit `refreshed`.
 
-        Returns None if another round is already running. Asleep distros are never started.
+        Returns None if another round is already running; that round then checks once more when it ends, so a
+        change made meanwhile (a distro started or stopped) is not missed. Asleep distros are never started.
         """
         if not self._lock.acquire(blocking=False):
+            self._again = True
             return None
+        self._again = False
         if sync:
             self.busy.emit(True)
         try:
@@ -101,6 +105,8 @@ class SyncEngine(QObject):
                 self.busy.emit(False)
             self._lock.release()
         self.refreshed.emit(snap)
+        if self._again:
+            self.run_once()
         return snap
 
     def _statuses(self, win: set[str]) -> list[DistroStatus]:
@@ -216,3 +222,74 @@ class Monitor(QObject):
             self.logs.emit(name, lines, "")
         except Exception as e:  # noqa: BLE001 - shown in the logs view
             self.logs.emit(name, None, str(e)[:200])
+
+
+# ---------------------------------------------------------------- managing distros
+
+ACTIONS = ("start", "stop", "stop_all", "delete", "create")
+
+
+class DistroManager(QObject):
+    """Starts, stops, deletes and creates distros on worker threads. With a demo fleet nothing calls wsl.exe."""
+
+    done = Signal(str, str, str)       # action, distro ("" for stop_all), error ("" if it worked)
+    catalogue = Signal(object, str)    # [(name, friendly name)], error
+
+    def __init__(self, demo: DemoFleet | None = None):
+        super().__init__()
+        self.demo = demo
+
+    def run(self, action: str, name: str = "", **kw) -> None:
+        """Do `action` to `name` on a worker thread and emit `done`."""
+        threading.Thread(target=self.run_once, args=(action, name), kwargs=kw, daemon=True).start()
+
+    def run_once(self, action: str, name: str = "", **kw) -> str:
+        """Synchronous body of `run`. Returns the error, or "" if it worked."""
+        if action not in ACTIONS:
+            raise ValueError(action)
+        try:
+            getattr(self, f"_{action}")(name, **kw)
+            error = ""
+        except Exception as e:  # noqa: BLE001 - shown on the Distros view
+            error = str(e)[:300] or type(e).__name__
+        self.done.emit(action, name, error)
+        return error
+
+    def _start(self, name):
+        (self.demo or backend).start_distro(name)
+
+    def _stop(self, name):
+        (self.demo or backend).stop_distro(name)
+
+    def _stop_all(self, _name):
+        (self.demo or backend).stop_all()
+
+    def _delete(self, name):
+        (self.demo or backend).delete_distro(name)
+
+    def _create(self, name, source: str, base: str, certs: bool = True):
+        """Make the distro from the catalogue (`source` "catalogue") or as a copy of `base` ("copy")."""
+        impl = self.demo or backend
+        if source == "copy":
+            impl.clone_distro(base, name)
+        else:
+            impl.install_distro(base, name)
+        if certs:
+            try:
+                if self.demo:
+                    self.demo.add_certs(name)
+                else:
+                    backend.sync_distro(name, backend.read_windows_certs())
+            except Exception as e:  # noqa: BLE001 - the distro exists; say what is missing
+                raise RuntimeError(f"{name} was created, but the certificates couldn't be added: {e}") from e
+
+    def load_catalogue(self) -> None:
+        """Read the online catalogue on a worker thread and emit `catalogue`."""
+        threading.Thread(target=self.load_catalogue_once, daemon=True).start()
+
+    def load_catalogue_once(self) -> None:
+        """Synchronous body of `load_catalogue`."""
+        try:
+            self.catalogue.emit((self.demo or backend).online_distros(), "")
+        except Exception as e:  # noqa: BLE001 - shown in the New distro panel
+            self.catalogue.emit([], str(e)[:200])

@@ -7,11 +7,14 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
+import re
 import subprocess
 import tarfile
 import textwrap
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 CREATE_NO_WINDOW = 0x08000000
 DEST_DIR = "/usr/local/share/ca-certificates/wsl-certsync"   # the app's old name; kept so existing syncs still count
@@ -57,6 +60,25 @@ class DistroStatus:
 def _run(args: list[str], input: bytes | None = None, timeout: int = 120) -> subprocess.CompletedProcess:
     """Run a command without flashing a console window."""
     return subprocess.run(args, input=input, capture_output=True, timeout=timeout, creationflags=CREATE_NO_WINDOW)
+
+
+def _spawn(args: list[str]) -> None:
+    """Start a command in the background and leave it running (used to keep a started distro awake)."""
+    subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=CREATE_NO_WINDOW)
+
+
+def _text(data: bytes) -> str:
+    """wsl.exe's own messages are UTF-16; output from inside a distro is UTF-8. Decode either."""
+    if b"\x00" in data[:200]:
+        return data.decode("utf-16-le", errors="ignore").replace("\x00", "")
+    return data.decode(errors="replace")
+
+
+def _check(p: subprocess.CompletedProcess, what: str) -> None:
+    if p.returncode != 0:
+        msg = (_text(p.stderr).strip() or _text(p.stdout).strip() or f"exit code {p.returncode}")
+        raise RuntimeError(f"{what}: {msg.splitlines()[-1][:300]}")
 
 
 def read_windows_certs() -> list[WinCert]:
@@ -191,3 +213,75 @@ def fetch_logs(name: str, lines: int = 300) -> list[tuple[str, str]]:
         elif line.strip() and not line.startswith("-- No entries --"):
             out.append((src, line))
     return out
+
+
+# ---------------------------------------------------------------- managing distros
+
+NAME_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+KEEP_AWAKE = "while :; do sleep 3600; done"          # holds a started distro open until it is stopped
+CLONE_ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "wsl-watch" / "distros"
+
+
+def name_problem(name: str, existing: list[str]) -> str:
+    """Why `name` can't be used for a new distro, or "" if it can."""
+    if not name:
+        return "Give the distro a name."
+    if not NAME_RX.match(name):
+        return "Use letters, numbers, dots, dashes and underscores, starting with a letter or number."
+    if name.lower() in {e.lower() for e in existing}:
+        return f"There is already a distro called {name}."
+    return ""
+
+
+def start_distro(name: str, wait: float = 15.0) -> None:
+    """Start a distro and keep it running until it is stopped, waiting until WSL reports it running."""
+    _spawn(["wsl", "-d", name, "--exec", "sh", "-c", KEEP_AWAKE])
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        if dict(list_distros()).get(name):
+            return
+        time.sleep(0.5)
+    raise RuntimeError(f"{name} didn't start within {wait:.0f} seconds")
+
+
+def stop_distro(name: str) -> None:
+    """Stop one distro. Its files are kept."""
+    _check(_run(["wsl", "--terminate", name], timeout=60), f"Couldn't stop {name}")
+
+
+def stop_all() -> None:
+    """Stop every distro and the WSL virtual machine."""
+    _check(_run(["wsl", "--shutdown"], timeout=120), "Couldn't stop WSL")
+
+
+def delete_distro(name: str) -> None:
+    """Unregister a distro. This deletes its files for good."""
+    _check(_run(["wsl", "--unregister", name], timeout=300), f"Couldn't delete {name}")
+
+
+def online_distros() -> list[tuple[str, str]]:
+    """Distros that can be installed from Microsoft's catalogue, as (name, friendly name). Needs internet access."""
+    p = _run(["wsl", "--list", "--online"], timeout=45)
+    _check(p, "Couldn't load the catalogue")
+    rows = [m.groups() for m in (re.match(r"^\*?\s*(\S+)\s{2,}(.+?)\s*$", line)
+                                 for line in _text(p.stdout).splitlines()) if m]
+    return rows[1:]                                   # the first row is the column header
+
+
+def install_distro(base: str, name: str) -> None:
+    """Install `base` from the catalogue under the name `name`, without opening a shell."""
+    _check(_run(["wsl", "--install", "-d", base, "--name", name, "--no-launch"], timeout=1800),
+           f"Couldn't install {base}")
+
+
+def clone_distro(source: str, name: str, root: Path = CLONE_ROOT) -> Path:
+    """Copy an existing distro under a new name. Returns the folder holding the new distro's disk."""
+    folder = root / name
+    folder.mkdir(parents=True, exist_ok=True)
+    tar = root / f"{name}.export.tar"
+    try:
+        _check(_run(["wsl", "--export", source, str(tar)], timeout=1800), f"Couldn't export {source}")
+        _check(_run(["wsl", "--import", name, str(folder), str(tar)], timeout=1800), f"Couldn't create {name}")
+    finally:
+        tar.unlink(missing_ok=True)
+    return folder

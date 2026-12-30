@@ -9,7 +9,6 @@ from PySide6.QtCore import (
     QPointF,
     QPropertyAnimation,
     QRectF,
-    QSize,
     Qt,
     QTimer,
     QVariantAnimation,
@@ -47,11 +46,13 @@ from . import settings as settings_mod
 from .about_ui import AboutDialog
 from .backend import DistroStatus
 from .demo import DemoFleet
-from .engine import POLL_SECONDS, Monitor, Snapshot, SyncEngine, Verdict, verdict
+from .engine import POLL_SECONDS, DistroManager, Monitor, Snapshot, SyncEngine, Verdict, verdict
+from .manage import DistrosView
 from .raccoon import paint_raccoon, raccoon_icon, raccoon_pixmap
 from .settings import Settings
 from .theme import COLORS, STYLE, mix
 from .views import HealthView, LogsView
+from .widgets import Toggle
 
 STATE_WORD = {"synced": "In sync", "outofsync": "Needs a sync", "error": "Couldn't check", "asleep": "Asleep"}
 STATE_COLOR = {"synced": COLORS["synced"], "outofsync": COLORS["outofsync"], "error": COLORS["error"],
@@ -168,62 +169,6 @@ class Radar(QWidget):
                        p.fontMetrics().elidedText(st.name, Qt.ElideRight, 156))
 
 
-class Toggle(QWidget):
-    """A pill switch with a label."""
-
-    toggled = Signal(bool)
-
-    def __init__(self, text: str, on: bool = False):
-        super().__init__()
-        self.text, self._on, self._pos = text, on, 1.0 if on else 0.0
-        self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(30)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._tick)
-
-    def isChecked(self) -> bool:
-        """Whether the switch is on (named like QCheckBox's method)."""
-        return self._on
-
-    def set_checked(self, on: bool):
-        """Set the state without animating or emitting `toggled`."""
-        self._on, self._pos = on, 1.0 if on else 0.0
-        self.update()
-
-    def sizeHint(self):
-        """Room for the switch and its label."""
-        return QSize(60 + self.fontMetrics().horizontalAdvance(self.text) + 20, 30)
-
-    def mousePressEvent(self, _):
-        """Flip the switch and emit `toggled`."""
-        self._on = not self._on
-        self._timer.start(16)
-        self.toggled.emit(self._on)
-
-    def _tick(self):
-        target = 1.0 if self._on else 0.0
-        self._pos += (target - self._pos) * 0.3
-        if abs(target - self._pos) < 0.01:
-            self._pos = target
-            self._timer.stop()
-        self.update()
-
-    def paintEvent(self, _):
-        """Draw the track, knob and label."""
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        track = QRectF(2, 5, 40, 20)
-        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
-        p.setBrush(mix("#3a3f50", COLORS["synced"], self._pos))
-        p.drawRoundedRect(track, 10, 10)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("white"))
-        p.drawEllipse(QPointF(track.left() + 10 + 20 * self._pos, track.center().y()), 7, 7)
-        p.setPen(QColor("#d7dcea"))
-        p.setFont(QFont("Segoe UI", 10))
-        p.drawText(QRectF(52, 0, self.width() - 52, self.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text)
-
-
 class DistroRow(QWidget):
     """One distro: a coloured dot, its name and its state in a word."""
 
@@ -246,7 +191,7 @@ class DistroRow(QWidget):
 
 
 class Window(QWidget):
-    """The main window. Sync (the radar and the answer) is the home view; Health and Logs sit beside it."""
+    """The main window. Sync (the radar and the answer) is the home view; Health, Logs and Distros sit beside it."""
 
     sync_requested = Signal()
 
@@ -283,7 +228,7 @@ class Window(QWidget):
         seg_lay = QHBoxLayout(seg)
         seg_lay.setContentsMargins(3, 3, 3, 3)
         seg_lay.setSpacing(2)
-        for i, label in enumerate(("Sync", "Health", "Logs")):
+        for i, label in enumerate(("Sync", "Health", "Logs", "Distros")):
             b = QPushButton(label)
             b.setObjectName("seg")
             b.setCheckable(True)
@@ -365,8 +310,9 @@ class Window(QWidget):
         sync_page.setLayout(body)
         self.health = HealthView()
         self.logs = LogsView()
+        self.distros = DistrosView()
         self.stack = QStackedWidget()
-        for page in (sync_page, self.health, self.logs):
+        for page in (sync_page, self.health, self.logs, self.distros):
             self.stack.addWidget(page)
         main = QVBoxLayout(self)
         main.setContentsMargins(24, 18, 24, 18)
@@ -375,7 +321,7 @@ class Window(QWidget):
         main.addWidget(self.stack, 1)
 
     def show_view(self, i: int):
-        """Show Sync (0), Health (1) or Logs (2), with a short fade-in."""
+        """Show Sync (0), Health (1), Logs (2) or Distros (3), with a short fade-in."""
         changed = i != self.stack.currentIndex()
         self.stack.setCurrentIndex(i)
         for k, b in enumerate(self.views):
@@ -425,6 +371,7 @@ class Window(QWidget):
         self.radar.set_statuses(snap.statuses)
         self.health.set_distros(snap.statuses)
         self.logs.set_distros(snap.statuses)
+        self.distros.set_distros(snap.statuses)
         while self.rows.count():
             w = self.rows.takeAt(0).widget()
             if w:
@@ -498,11 +445,17 @@ class Tray:
         self.settings = settings or Settings.load()
         self.engine = SyncEngine(demo)
         self.monitor = Monitor(demo)
+        self.manager = DistroManager(demo)
         self.win = Window(self.settings)
         self.win.health.watching.connect(self.monitor.watch)
         self.monitor.health.connect(self.win.health.on_health)
         self.win.logs.fetch.connect(self.monitor.fetch_logs)
         self.monitor.logs.connect(self.win.logs.on_logs)
+        self.win.distros.action.connect(lambda action, name, kw: self.manager.run(action, name, **kw))
+        self.win.distros.wants_catalogue.connect(self.manager.load_catalogue)
+        self.manager.catalogue.connect(self.win.distros.on_catalogue)
+        self.manager.done.connect(self.win.distros.on_done)
+        self.manager.done.connect(self.on_managed)
         self.state = ""                       # last verdict state, so alerts fire only on a change
 
         self.win.autostart.set_checked(self._autostart_state())
@@ -517,6 +470,7 @@ class Tray:
         self.tray = QSystemTrayIcon(raccoon_icon(), app)
         menu = QMenu()
         for text, fn in (("Open", self.show_window), ("Sync now", lambda: self.engine.refresh(sync=True)),
+                         ("Stop all distros?", self.stop_all),
                          ("About", lambda: (self.show_window(), AboutDialog(self.win).exec())),
                          ("Quit", app.quit)):
             a = QAction(text, menu)
@@ -538,6 +492,16 @@ class Tray:
         self.win.show()
         self.win.raise_()
         self.win.activateWindow()
+
+    def stop_all(self):
+        """Open the Distros view and offer to stop every distro."""
+        self.show_window()
+        self.win.show_view(3)
+        self.win.distros.stop_all()
+
+    def on_managed(self, action: str, name: str, error: str):
+        """After a start, stop, delete or create, check again so every view shows the change."""
+        self.engine.refresh()
 
     def on_refreshed(self, snap: Snapshot):
         """Show a check, alert when a sync becomes needed, and sync straight away if auto-sync is on."""

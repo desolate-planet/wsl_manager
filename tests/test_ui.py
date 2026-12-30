@@ -113,3 +113,12 @@ def test_backdrop_reports_failure_when_dwm_refuses(monkeypatch):
     monkeypatch.setattr(backdrop.sys, "platform", "win32")
     monkeypatch.setattr(backdrop.ctypes, "windll", mock.Mock(dwmapi=dwm), raising=False)
     assert backdrop.apply(1234, mica=True) is False
+
+
+def test_tray_stop_all_opens_the_distros_view_and_asks(tray):
+    tray.on_refreshed(tray.engine.run_once())
+    asked = []
+    tray.win.distros.ask = lambda *a, **k: asked.append(a[0]) or False
+    tray.stop_all()
+    assert tray.win.stack.currentIndex() == 3 and asked == ["Stop all distros?"]
+    assert tray.win.distros.summary.text().endswith("asleep")

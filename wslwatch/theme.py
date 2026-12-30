@@ -25,8 +25,12 @@ QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #ff7a45, s
               border: none; border-radius: 9px; padding: 9px 20px; font-family: 'Segoe UI'; font-weight: 700; }
 QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #ff9566, stop:1 #ff6a37); }
 QPushButton:disabled { background: #3a3f50; color: #7d869c; }
+QPushButton#danger { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #ff6b84, stop:1 #d93a56); }
+QPushButton#danger:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #ff8598, stop:1 #e8506a); }
+QPushButton#danger:disabled { background: #3a3f50; color: #7d869c; }
 QPushButton#ghost { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); font-weight: 600; }
 QPushButton#ghost:hover { background: rgba(255,255,255,0.16); }
+QPushButton#ghost:disabled { background: rgba(255,255,255,0.03); color: #5b6478; }
 QPushButton#seg { background: transparent; color: #8b93a8; border: 1px solid transparent; border-radius: 15px;
                   padding: 5px 18px; font-weight: 600; }
 QPushButton#seg:hover { color: white; }

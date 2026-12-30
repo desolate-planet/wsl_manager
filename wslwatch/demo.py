@@ -20,7 +20,9 @@ class DemoFleet:
         self.size = size
         self.rng = rng or random.Random()
         self._statuses: list[DistroStatus] | None = None
+        self._win: set[str] = set()
         self._load: dict[str, list] = {}
+        self.pause = 1.0                 # scales the pretend delays; tests set 0
 
     def statuses(self, win: set[str]) -> list[DistroStatus]:
         """Status of every simulated distro, as copies so earlier snapshots never change."""
@@ -38,7 +40,9 @@ class DemoFleet:
                     st.missing = len(win) - len(st.installed)
                 out.append(st)
             self._statuses = out
-        return [replace(s, installed=None if s.installed is None else set(s.installed)) for s in self._statuses]
+        self._win = set(win)
+        return [replace(s, installed=None if s.installed is None or not s.running else set(s.installed),
+                        missing=s.missing if s.running else 0) for s in self._statuses]
 
     def sync(self, st: DistroStatus, win: set[str], delay: bool = True) -> None:
         """Pretend to sync one distro: afterwards it has exactly the Windows certificates."""
@@ -46,6 +50,69 @@ class DemoFleet:
             time.sleep(self.rng.uniform(0.3, 0.9))
         for target in [st, *(s for s in self._statuses or [] if s.name == st.name)]:
             target.installed, target.missing, target.extra, target.error = set(win), 0, 0, ""
+
+    # ---------------------------------------------------------------- managing distros
+    def _find(self, name: str) -> DistroStatus:
+        for s in self._statuses or []:
+            if s.name == name:
+                return s
+        raise RuntimeError(f"There is no distro called {name}")
+
+    def _wait(self, seconds: float):
+        time.sleep(seconds * self.pause)
+
+    def start_distro(self, name: str) -> None:
+        """Pretend to start a distro. One that was never checked comes up in sync."""
+        self._wait(0.8)
+        st = self._find(name)
+        st.running = True
+        if st.installed is None:
+            st.installed = set(self._win)
+
+    def stop_distro(self, name: str) -> None:
+        """Pretend to stop a distro."""
+        self._wait(0.5)
+        self._find(name).running = False
+
+    def stop_all(self) -> None:
+        """Pretend to shut WSL down."""
+        self._wait(1.5)
+        for s in self._statuses or []:
+            s.running = False
+
+    def delete_distro(self, name: str) -> None:
+        """Pretend to delete a distro."""
+        self._wait(1.0)
+        self._statuses.remove(self._find(name))
+
+    def online_distros(self) -> list[tuple[str, str]]:
+        """A fixed catalogue."""
+        self._wait(0.6)
+        return list(CATALOGUE)
+
+    def install_distro(self, base: str, name: str) -> None:
+        """Pretend to install `base` as `name`. It arrives asleep, as a real --no-launch install does."""
+        self._wait(3.0)
+        self._add(name)
+
+    def clone_distro(self, source: str, name: str) -> None:
+        """Pretend to copy `source` as `name`."""
+        self._find(source)
+        self._wait(2.0)
+        self._add(name)
+
+    def _add(self, name: str):
+        if self._statuses is None:
+            self._statuses = []
+        if any(s.name.lower() == name.lower() for s in self._statuses):
+            raise RuntimeError(f"There is already a distro called {name}")
+        self._statuses.append(DistroStatus(name, running=False, installed=set(), missing=len(self._win)))
+
+    def add_certs(self, name: str) -> None:
+        """Pretend to give a new distro the Windows certificates."""
+        self._wait(0.6)
+        st = self._find(name)
+        st.installed, st.missing, st.extra = set(self._win), 0, 0
 
     # ---------------------------------------------------------------- health and logs
     def sample(self, name: str) -> Sample:
@@ -77,6 +144,9 @@ class DemoFleet:
         return out
 
 
+CATALOGUE = [("Ubuntu", "Ubuntu"), ("Ubuntu-24.04", "Ubuntu 24.04 LTS"), ("Ubuntu-22.04", "Ubuntu 22.04 LTS"),
+             ("Debian", "Debian GNU/Linux"), ("kali-linux", "Kali Linux Rolling"),
+             ("openSUSE-Tumbleweed", "openSUSE Tumbleweed"), ("AlmaLinux-9", "AlmaLinux OS 9")]
 ROUTINE = {
     "journal": ["systemd[1]: Started Daily apt download activities.", "systemd[1]: Started Session 4 of User dev.",
                 "CRON[2381]: (root) CMD (command -v debian-sa1 > /dev/null && debian-sa1 1 1)",

@@ -12,6 +12,7 @@ When new company certificates arrive on Windows, WSL distros stop trusting inter
 - Running distros are checked every 30 seconds. Sleeping distros are never started; they are checked once they run.
 - **Health** shows each distro's CPU, memory and disk, with a line of recent CPU. Readings are taken only while the view is open.
 - **Logs** shows a distro's recent journal, kernel log and syslog, with problems tinted. Filter by All / Problems, by source (System or Kernel) and by search. **Export** saves what is on screen, with a header naming the distro, its sync state, the time and the filters, ready to attach to an issue.
+- **Distros** shows every distro with **Start** or **Stop**, and **Stop all** (`wsl --shutdown`) at the top, also in the tray menu. Stopping asks first, because open shells and VS Code sessions close. **Delete** (`wsl --unregister`) asks you to type the distro's name. **New distro** installs one from Microsoft's catalogue under the name you choose, or copies a distro you have (export and import, works offline), and adds the company certificates straight away. A started distro stays running until it is stopped.
 
 A sync copies the Windows root certificates (LocalMachine and CurrentUser) into `/usr/local/share/ca-certificates/wsl-certsync/` and runs `update-ca-certificates` as root. (The folder keeps the app's old name, CertSync, so distros synced by earlier versions stay in sync.)
 
@@ -32,9 +33,10 @@ The exe needs no Python. It is not code-signed, so PCs with an application contr
 | Module | What it holds |
 | --- | --- |
 | `backend.py` | Reading the Windows store, checking and syncing distros (every process call goes through `_run`) |
-| `engine.py` | Checks, syncs, health readings and logs on worker threads, and `verdict()`, the one-line answer |
+| `engine.py` | Checks, syncs, health readings and logs on worker threads, and `verdict()`, the one-line answer; `DistroManager` for start, stop, delete and create |
 | `ui.py` | The window, radar and tray icon |
 | `views.py` | The Health and Logs views |
+| `manage.py` | The Distros view, the New distro panel and confirmations |
 | `raccoon.py`, `icon.py`, `theme.py` | The neon raccoon, the .ico writer, colours and stylesheet |
 | `settings.py`, `about_ui.py`, `demo.py` | Settings and Start with Windows, the About panel, the demo fleet |
 
