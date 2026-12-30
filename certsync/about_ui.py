@@ -15,11 +15,9 @@ from .settings import SETTINGS_FILE
 from .theme import STYLE
 
 FEATURES = [
-    "Detects new Windows root certificates and syncs them into every WSL distro",
-    "Health wall with live CPU and memory, disk maps and a TLS check per distro",
-    "Finds tools with their own certificate lists (Python, Node, Java) and fixes them",
-    "Shows the certificate chain a server presents and which link is missing",
-    "Log views that find what the broken distros have in common",
+    "Tells you when a WSL distro needs a certificate sync",
+    "Syncs every distro that needs it with one click, or automatically",
+    "Never starts a sleeping distro: it is checked as soon as it runs",
 ]
 
 
@@ -87,8 +85,8 @@ class AboutDialog(QDialog):
         self.credit = credit
 
         blurb = QLabel("When new company certificates arrive on Windows, WSL distros stop trusting internal "
-                       "services until someone copies the certificates across. WSL CertSync spots the change, "
-                       "syncs every distro, and shows exactly what is still failing and why.")
+                       "services until the certificates are copied across. WSL CertSync tells you when that is "
+                       "needed and does it for you.")
         blurb.setWordWrap(True)
         blurb.setStyleSheet("color:#aeb7cc; font-size:12px;")
 

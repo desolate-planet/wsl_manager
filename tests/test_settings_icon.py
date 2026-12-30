@@ -22,8 +22,8 @@ def test_defaults_when_missing_or_corrupt(tmp_path):
 
 def test_round_trip(tmp_path):
     path = tmp_path / "dir" / "settings.json"
-    Settings(trust_url="https://registry.corp.example", auto_sync=True).save(path)
-    assert Settings.load(path) == Settings("https://registry.corp.example", True)
+    Settings(auto_sync=True).save(path)
+    assert Settings.load(path) == Settings(auto_sync=True)
     assert not path.with_suffix(".tmp").exists()
 
 

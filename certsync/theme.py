@@ -14,12 +14,6 @@ def mix(c1: str, c2: str, k: float) -> QColor:
                   int(a.blue() + (b.blue() - a.blue()) * k))
 
 
-def rgba(color: str, alpha: float) -> str:
-    """CSS `rgba(...)` for a hex colour, for use in Qt stylesheets."""
-    c = QColor(color)
-    return f"rgba({c.red()},{c.green()},{c.blue()},{alpha})"
-
-
 STYLE = """
 QLabel { color: #d7dcea; font-family: 'Segoe UI'; }
 QLabel#title { font-size: 28px; font-weight: 700; color: white; }
@@ -40,7 +34,3 @@ QPushButton#tab:checked { color: white; border-bottom: 2px solid #ff7a45; }
 QPlainTextEdit { background: rgba(4,6,10,0.85); color: #7dffb8; border: 1px solid rgba(46,229,157,0.25);
                  border-radius: 10px; font-family: Consolas; font-size: 11px; }
 """
-
-SCROLL_STYLE = ("QScrollArea{background:transparent;} QScrollBar:vertical{width:8px;background:transparent;}"
-                "QScrollBar::handle:vertical{background:rgba(255,255,255,0.2);border-radius:4px;}"
-                "QScrollBar::add-line,QScrollBar::sub-line{height:0;}")

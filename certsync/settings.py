@@ -17,8 +17,7 @@ RUN_VALUE = "WSL CertSync"
 class Settings:
     """Everything the user can change that should survive a restart."""
 
-    trust_url: str = "https://example.com"   # address the Health TLS check and the chain viewer use
-    auto_sync: bool = False                  # sync as soon as new Windows certificates are detected
+    auto_sync: bool = False          # sync as soon as a distro is found to need it
 
     @classmethod
     def load(cls, path: Path = SETTINGS_FILE) -> "Settings":

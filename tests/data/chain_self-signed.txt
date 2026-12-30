@@ -1,7 +1,0 @@
-verify=18 self-signed certificate
-cert
-subject=CN=*.badssl.com,O=BadSSL,L=San Francisco,ST=California,C=US
-issuer=CN=*.badssl.com,O=BadSSL,L=San Francisco,ST=California,C=US
-sha1 Fingerprint=AB:35:10:33:95:AD:03:D4:00:09:1E:57:74:CA:25:6D:65:C3:B0:92
-notAfter=Dec 28 21:00:24 2028 GMT
-stderr=DONE
