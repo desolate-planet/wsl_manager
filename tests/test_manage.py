@@ -286,7 +286,8 @@ def opened(monkeypatch):
 def test_terminal_opens_a_windows_terminal_tab_when_there_is_one(opened, monkeypatch):
     monkeypatch.setattr(backend.shutil, "which", lambda cmd: r"C:\WT\wt.exe" if cmd == "wt" else None)
     backend.open_distro("dev", "terminal")
-    assert opened == [([r"C:\WT\wt.exe", "new-tab", "--title", "dev", "wsl.exe", "-d", "dev", "--cd", "~"], False)]
+    assert opened == [([r"C:\WT\wt.exe", "-w", "wsl-watch", "new-tab", "--title", "dev", "wsl.exe", "-d", "dev",
+                        "--cd", "~"], False)]
 
 
 def test_terminal_falls_back_to_a_console_window(opened, monkeypatch):
@@ -300,7 +301,8 @@ def test_files_open_in_explorer(opened):
     assert opened == [(["explorer.exe", r"\\wsl.localhost\dev"], False)]
 
 
-def test_vscode_is_offered_and_opened_only_when_installed(opened, monkeypatch):
+def test_vscode_is_offered_and_opened_only_when_installed(opened, monkeypatch, fake_run):
+    fake_run.queue.append(completed("/home/stephen\n"))
     monkeypatch.setattr(backend.shutil, "which", lambda cmd: None)
     assert backend.open_tools() == ["terminal", "files"]
     with pytest.raises(RuntimeError, match="isn't installed"):
@@ -308,7 +310,12 @@ def test_vscode_is_offered_and_opened_only_when_installed(opened, monkeypatch):
     monkeypatch.setattr(backend.shutil, "which", lambda cmd: r"C:\Code\code.cmd" if cmd == "code" else None)
     assert backend.open_tools() == ["terminal", "files", "vscode"]
     backend.open_distro("dev", "vscode")
-    assert opened == [([r"C:\Code\code.cmd", "--remote", "wsl+dev"], False)]
+    assert opened == [([r"C:\Code\code.cmd", "--new-window", "--remote", "wsl+dev", "/home/stephen"], False)]
+
+
+def test_home_dir_falls_back_to_root(fake_run):
+    fake_run.queue.append(completed(returncode=1))
+    assert backend.home_dir("dev") == "/"
 
 
 def test_opening_a_sleeping_demo_distro_wakes_it(fleet):

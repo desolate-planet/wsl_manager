@@ -295,6 +295,7 @@ def clone_distro(source: str, name: str, root: Path = CLONE_ROOT) -> Path:
 
 
 OPEN_KINDS = ("terminal", "files", "vscode")
+TERMINAL_WINDOW = "wsl-watch"     # Windows Terminal window that collects our tabs, so they never land in another
 
 
 def open_tools() -> list[str]:
@@ -302,12 +303,19 @@ def open_tools() -> list[str]:
     return [k for k in OPEN_KINDS if k != "vscode" or shutil.which("code")]
 
 
+def home_dir(name: str) -> str:
+    """The default user's home folder in the distro (this starts it), or / if it can't be read."""
+    p = _run(["wsl", "-d", name, "--", "sh", "-c", "echo $HOME"], timeout=60)
+    home = _text(p.stdout).strip().splitlines()[-1:] if p.returncode == 0 else []
+    return home[0] if home and home[0].startswith("/") else "/"
+
+
 def open_distro(name: str, kind: str) -> None:
     """Open a terminal in the distro, its files in Explorer, or VS Code connected to it. Starts it if asleep."""
     if kind == "terminal":
         wt = shutil.which("wt")
         if wt:
-            _open([wt, "new-tab", "--title", name, "wsl.exe", "-d", name, "--cd", "~"])
+            _open([wt, "-w", TERMINAL_WINDOW, "new-tab", "--title", name, "wsl.exe", "-d", name, "--cd", "~"])
         else:
             _open(["wsl.exe", "-d", name, "--cd", "~"], console=True)
     elif kind == "files":
@@ -316,6 +324,6 @@ def open_distro(name: str, kind: str) -> None:
         code = shutil.which("code")
         if not code:
             raise RuntimeError("VS Code isn't installed")
-        _open([code, "--remote", f"wsl+{name}"])
+        _open([code, "--new-window", "--remote", f"wsl+{name}", home_dir(name)])
     else:
         raise ValueError(kind)
